@@ -1,36 +1,89 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DentiApp Online - SaaS Clínico Odontológico Multi-Tenant
 
-## Getting Started
+> Plataforma web administrativa integral para clínicas dentales y consultorios odontológicos independientes, diseñada bajo arquitectura moderna Next.js (App Router), TypeScript y Supabase (PostgreSQL con Row Level Security).
 
-First, run the development server:
+---
+
+## 🎯 Visión General
+
+**DentiApp Online** centraliza y digitaliza el ciclo completo de atención odontológica: desde la calendarización de citas y el seguimiento de tratamientos hasta el cumplimiento normativo médico oficial del Ministerio de Salud Pública del Ecuador (MSP - Formulario 033).
+
+Diseñada con un enfoque de alto rendimiento, arquitectura multi-tenant y estricto aislamiento de datos clínicos entre consultorios.
+
+---
+
+## 🚀 Módulos y Capacidades Principales
+
+### 1. Odontograma & Periodontograma Clínico Interactivo
+- **Odontograma Visual en Tiempo Real:** Barra de herramientas rápida para marcar diagnósticos y procedimientos (caries, obturaciones, coronas, endodoncias).
+- **Periodontograma Completo:** Mapeo de bolsas periodontales, recesión gingival y movilidad dental con persistencia por cuadrante.
+- **Formulario 033 MSP (Ecuador):** Generación y exportación de la historia clínica oficial de odontología alineada al estándar del Ministerio de Salud Pública (Páginas 1 y 2, secciones N, O, P).
+
+### 2. Agenda y Gestión de Citas
+- Navegación interactiva por día y vista de columnas semanales.
+- Validación de notas clínicas, estados de asistencia (confirmada, atendida, cancelada).
+- Trazabilidad del profesional a cargo y horario asignado.
+
+### 3. Ficha Médica y Pacientes
+- Historial clínico unificado con antecedentes médicos, alergias y evoluciones.
+- Exportación digital en PDF y captura de evidencia clínica con `html2canvas-pro` y `html2pdf.js`.
+
+### 4. Arquitectura Multi-Tenant & Seguridad
+- Aislamiento estricto de clínicas mediante políticas de **Row Level Security (RLS)** en PostgreSQL.
+- Generación automática de slugs amigables por clínica para acceso dedicado (`/clinica-central`).
+- Control de acceso basado en roles (Administrador, Odontólogo, Recepción).
+
+---
+
+## 🛠️ Stack Tecnológico
+
+- **Framework Web:** Next.js (App Router / SSR) con React
+- **Lenguaje:** TypeScript (tipado estricto)
+- **Persistencia & Autenticación:** Supabase (`@supabase/ssr`, PostgreSQL, RLS)
+- **Estilos & UI:** Tailwind CSS, DaisyUI, Framer Motion (animaciones fluidas), Lucide Icons
+- **Generación Documental:** `html2canvas-pro`, `html2pdf.js`
+- **Testing:** Vitest (pruebas unitarias y de integración)
+
+---
+
+## 🧪 Calidad de Código y Pruebas
+
+El proyecto cuenta con suites de pruebas automatizadas para garantizar la confiabilidad clínica:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Ejecutar pruebas unitarias con Vitest
+npm run test:run
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 📦 Despliegue y Configuración Local
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Requisitos Previos
+- Node.js >= 18.0.0
+- Instancia activa de Supabase (URL y claves públicas/anónimas)
 
-## Learn More
+### 1. Clonar e instalar
+```bash
+git clone https://github.com/jaimedrodriguezf-netizen/dentiapp-online.git
+cd dentiapp-online
+npm install
+```
 
-To learn more about Next.js, take a look at the following resources:
+### 2. Variables de Entorno (`.env.local`)
+```env
+NEXT_PUBLIC_SUPABASE_URL=tu_supabase_url
+NEXT_PUBLIC_SUPABASE_ANON_KEY=tu_supabase_anon_key
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 3. Iniciar entorno de desarrollo
+```bash
+npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+---
 
-## Deploy on Vercel
+## 📄 Licencia y Autor
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Desarrollado y mantenido por **Ing. Jaime Daniel Rodríguez** ([jaimedrodriguezf@gmail.com](mailto:jaimedrodriguezf@gmail.com)).  
+LinkedIn: [linkedin.com/in/jaime-rodriguez-981463262](https://linkedin.com/in/jaime-rodriguez-981463262) | Portafolio: [januscore.pro](https://januscore.pro)
