@@ -71,9 +71,13 @@ npm install
 ```
 
 ### 2. Variables de Entorno (`.env.local`)
+Puedes guiarte con la plantilla en `docs/env.example`:
+
 ```env
 NEXT_PUBLIC_SUPABASE_URL=tu_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=tu_supabase_anon_key
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=tu_supabase_publishable_o_anon_key
+# o alternativamente:
+# NEXT_PUBLIC_SUPABASE_ANON_KEY=tu_supabase_anon_key
 ```
 
 ### 3. Iniciar entorno de desarrollo

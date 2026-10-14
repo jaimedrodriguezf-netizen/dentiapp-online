@@ -41,5 +41,6 @@ yarn-error.log*
 next-env.d.ts
 supabase/.temp/
 .atl/
+.pi/
 .mcp.json
 scratch/
