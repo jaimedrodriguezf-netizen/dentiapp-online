@@ -16,6 +16,7 @@ T3: Agente 2 - Catálogo de Prestaciones Odontológicas, reglas y aranceles | S2
 T4: Agente 3 - Planes de Tratamiento, Presupuestos y cálculo financiero | S3 | herdr:agent-presupuestos | pending
 T5: Agente 4 - Flujo de Evolución Clínica y notas de atención | S4 | herdr:agent-evolucion | pending
 T6: Orquestador - Integración en vista de paciente y verificación Vitest | S5 | inline | pending
+T7: Database Steward - Recreación limpia del módulo de tratamientos (preflight, schema, RPC y pruebas) | S2, S3, S4, S5 | inline | in_progress
 
 ## Log
 L1: "hola tiene todas las herramientas para este proyecto incluye rea para anlisas una app similar"
@@ -23,3 +24,4 @@ L2: Análisis de Dentalink (https://uisek.softwaredentalink.com/pacientes/6837/t
 L3: Decisión de arquitectura del usuario: no dividir horizontalmente por backend/frontend, sino dividir verticalmente por 4 módulos funcionales asignados a agentes en Herdr.
 L4: Implementación de Catálogo Maestro de Prestaciones (Spec S2, T3): migración 014_dental_catalog.sql con seed de 16 prestaciones, server actions con typeahead, componentes ProcedureCatalogModal y ProcedureCatalogSelector, y suite de tests unitarios en Vitest.
 L5: Human approved follow-up: "ok dale" to at most TWO correction cycles per module, followed by delegated integration and independent verification. Cycle 1/2 started for T3 S2.
+L6: Human approved change of approach: "la base de dtos es antigua no siver puede eliminar los datos sin ningun problema" with exact scope "Recrear solo el módulo de tratamientos" on TEST dentiapp-online project hevqfjyimtjnxpxrxquy. Authorizes recreating only public.treatment_plans, treatment_plan_items, dental_procedures, clinical_evolutions. Supersedes legacy compatibility. T7 in_progress.
