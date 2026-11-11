@@ -153,16 +153,12 @@ JOIN pg_namespace n ON n.oid = p.pronamespace
 WHERE n.nspname = 'public'
   AND p.proname = 'current_user_tenant_ids';
 
--- 10. Historial de migraciones aplicadas en el proyecto remoto
+-- 10. Historial de migraciones aplicadas en el proyecto remoto (sin asumir applied_at)
 SELECT 
-  version,
-  name,
-  applied_at
+  version
 FROM supabase_migrations.schema_migrations
-WHERE version LIKE '%treatment%' 
-   OR name LIKE '%treatment%'
-   OR version >= '20260627160000'
-ORDER BY version DESC;
+ORDER BY version DESC
+LIMIT 20;
 
 -- 11. Diagnóstico de volumen de datos y uso de columnas legacy en public.treatment_plans
 SELECT 
@@ -175,3 +171,4 @@ SELECT
   COUNT(CASE WHEN items IS NOT NULL AND jsonb_array_length(CASE WHEN jsonb_typeof(items) = 'array' THEN items ELSE '[]'::jsonb END) > 0 THEN 1 END) AS rows_with_nonempty_items,
   COUNT(dentist_id) AS rows_with_dentist_id
 FROM public.treatment_plans;
+

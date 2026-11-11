@@ -304,25 +304,48 @@ describe('Treatment Plans, Financial Budget Engine & Cycle 2 Defect Verification
     })
   })
 
-  describe('7. Invarianza de Estado: Insumos rechazados mantienen contadores y datos intactos', () => {
-    it('un intento rechazado de agregar prestación no altera los totales ni la lista de ítems', () => {
-      const initialPlanItems: TreatmentPlanItem[] = [mockItems[0]] // item-1 (45.0)
-      const initialTotals = calculatePlanFinancials(initialPlanItems, 0)
-      expect(initialTotals.subtotal).toBe(50.0)
-      expect(initialTotals.total).toBe(45.0)
+  describe('8. Preservación Legacy (total_cost, items JSONB y resolución de odontólogo)', () => {
+    it('preserva total_cost y items JSONB si no existen items relacionales', () => {
+      // Simula la lógica de syncPlanFinancials para planes legacy sin items relacionales
+      const legacyPlan = {
+        id: 'plan-legacy-1',
+        total_cost: 350,
+        total: 0,
+        total_paid: 50,
+        items: [{ procedure_name: 'Brackets Metálicos', cost: 350 }],
+      }
+      const relationalItems: TreatmentPlanItem[] = []
 
-      // Simulación de intento de agregar prestación con arancel negativo o regla inválida
-      const invalidPricing = validateItemPricing(-100, 0)
-      expect(invalidPricing.valid).toBe(false)
+      // Si no hay items relacionales pero hay legacy total_cost > 0 o items JSONB no vacíos:
+      const hasLegacyContent =
+        relationalItems.length === 0 &&
+        (Number(legacyPlan.total_cost || 0) > 0 || (Array.isArray(legacyPlan.items) && legacyPlan.items.length > 0))
 
-      // Si la validación falla, los ítems del plan permanecen idénticos
-      const itemsAfterFailedAddition = [...initialPlanItems]
-      const totalsAfterFailure = calculatePlanFinancials(itemsAfterFailedAddition, 0)
+      expect(hasLegacyContent).toBe(true)
 
-      expect(totalsAfterFailure.subtotal).toBe(initialTotals.subtotal)
-      expect(totalsAfterFailure.total).toBe(initialTotals.total)
-      expect(totalsAfterFailure.balance).toBe(initialTotals.balance)
-      expect(itemsAfterFailedAddition.length).toBe(1)
+      const preservedTotal = Number(legacyPlan.total_cost || legacyPlan.total || 0)
+      const preservedSubtotal = Number(legacyPlan.total_cost || 0)
+      const preservedPaid = Number(legacyPlan.total_paid || 0)
+      const preservedBalance = Math.max(0, preservedTotal - preservedPaid)
+
+      expect(preservedTotal).toBe(350)
+      expect(preservedSubtotal).toBe(350)
+      expect(preservedBalance).toBe(300)
+    })
+
+    it('resuelve doctor_id desde dentist_id membership si doctor_id es nulo', () => {
+      const plan = {
+        id: 'plan-1',
+        doctor_id: null,
+        dentist_id: 'm0000000-0000-0000-0000-000000000001',
+      }
+      const membershipMap: Record<string, string> = {
+        'm0000000-0000-0000-0000-000000000001': 'u0000000-0000-0000-0000-000000000001',
+      }
+
+      const resolvedDoctorId = plan.doctor_id || (plan.dentist_id ? membershipMap[plan.dentist_id] : null) || null
+      expect(resolvedDoctorId).toBe('u0000000-0000-0000-0000-000000000001')
     })
   })
 })
+

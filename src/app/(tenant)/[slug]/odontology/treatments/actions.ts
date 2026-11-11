@@ -74,7 +74,7 @@ async function assertPlanBelongsToTenant(
 ) {
   const { data: plan, error } = await supabase
     .from('treatment_plans')
-    .select('id, tenant_id, total_paid, total, total_cost, patient_id')
+    .select('id, tenant_id, total_paid, total, total_cost, patient_id, items, subtotal')
     .eq('id', planId)
     .eq('tenant_id', tenantId)
     .maybeSingle()
@@ -102,10 +102,42 @@ async function syncPlanFinancials(supabase: SupabaseClient, planId: string, tena
     throw new Error('Error al obtener los ítems del plan: ' + itemsErr.message)
   }
 
-  const financials = calculatePlanFinancials(
-    (items || []) as unknown as TreatmentPlanItem[],
-    Number(plan.total_paid || 0)
-  )
+  const itemList = items || []
+
+  // Preservación legacy: Si treatment_plan_items es 0, comprobar si el plan tiene total_cost > 0 o items JSONB no vacíos
+  const legacyItemsCount = Array.isArray(plan.items) ? plan.items.length : 0
+  const legacyTotalCost = Number(plan.total_cost || 0)
+  const isLegacyPreserved = itemList.length === 0 && (legacyTotalCost > 0 || legacyItemsCount > 0)
+
+  let financials: {
+    subtotal: number
+    total_discount: number
+    total: number
+    total_completed: number
+    total_paid: number
+    balance: number
+    progress_percent: number
+  }
+
+  if (isLegacyPreserved) {
+    const preservedTotal = Number(plan.total_cost || plan.total || 0)
+    const preservedSubtotal = Number(plan.total_cost || plan.subtotal || 0)
+    const paid = Number(plan.total_paid || 0)
+    financials = {
+      subtotal: preservedSubtotal,
+      total_discount: 0,
+      total: preservedTotal,
+      total_completed: 0,
+      total_paid: paid,
+      balance: Math.max(0, preservedTotal - paid),
+      progress_percent: 0,
+    }
+  } else {
+    financials = calculatePlanFinancials(
+      itemList as unknown as TreatmentPlanItem[],
+      Number(plan.total_paid || 0)
+    )
+  }
 
   const { error: updateErr } = await supabase
     .from('treatment_plans')
@@ -178,6 +210,30 @@ export async function getTreatmentPlans(patientId: string, slug?: string): Promi
     throw new Error('Error al cargar prestaciones de los planes: ' + itemsErr.message)
   }
 
+  // Resolver user_id para aquellos planes donde doctor_id es null pero dentist_id existe
+  const dentistIdsToResolve = Array.from(
+    new Set(
+      plans
+        .filter((p) => !p.doctor_id && p.dentist_id)
+        .map((p) => p.dentist_id as string)
+    )
+  )
+
+  const dentistToUserMap: Record<string, string> = {}
+  if (dentistIdsToResolve.length > 0) {
+    const { data: members } = await supabase
+      .from('tenant_members')
+      .select('id, user_id')
+      .in('id', dentistIdsToResolve)
+    if (members) {
+      members.forEach((m) => {
+        if (m.user_id) {
+          dentistToUserMap[m.id] = m.user_id
+        }
+      })
+    }
+  }
+
   const itemsByPlan: Record<string, TreatmentPlanItem[]> = {}
   ;(items || []).forEach((item) => {
     if (!itemsByPlan[item.plan_id]) {
@@ -194,6 +250,7 @@ export async function getTreatmentPlans(patientId: string, slug?: string): Promi
 
   return plans.map((p) => {
     const planItems = itemsByPlan[p.id] || []
+    const resolvedDoctorId = p.doctor_id || (p.dentist_id ? dentistToUserMap[p.dentist_id] : null) || null
     return {
       ...p,
       description: p.description ?? null,
@@ -205,7 +262,7 @@ export async function getTreatmentPlans(patientId: string, slug?: string): Promi
       total_paid: Number(p.total_paid ?? 0),
       balance: Number(p.balance ?? (Number(p.total ?? p.total_cost ?? 0) - Number(p.total_paid ?? 0))),
       progress_percent: Number(p.progress_percent ?? 0),
-      doctor_id: p.doctor_id || p.dentist_id || null,
+      doctor_id: resolvedDoctorId,
       items: planItems,
     }
   })
@@ -254,6 +311,18 @@ export async function createTreatmentPlan(data: {
       .eq('tenant_id', tenantId)
   }
 
+  // Si se suministra doctorId (auth.users.id), resolver la membresía correspondiente (tenant_members.id)
+  let resolvedDentistId: string | null = null
+  if (data.doctorId) {
+    const { data: member } = await supabase
+      .from('tenant_members')
+      .select('id')
+      .eq('user_id', data.doctorId)
+      .eq('tenant_id', tenantId)
+      .maybeSingle()
+    resolvedDentistId = member?.id || null
+  }
+
   const newPlanPayload = {
     tenant_id: tenantId,
     patient_id: data.patientId,
@@ -262,7 +331,7 @@ export async function createTreatmentPlan(data: {
     is_primary: !!data.isPrimary,
     specialty: data.specialty || null,
     doctor_id: data.doctorId || null,
-    dentist_id: data.doctorId || null,
+    dentist_id: resolvedDentistId,
     doctor_name: data.doctorName || null,
     status: 'draft',
     items: [],

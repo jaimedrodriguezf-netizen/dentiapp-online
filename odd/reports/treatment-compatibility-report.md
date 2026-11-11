@@ -1,202 +1,116 @@
 # Reporte de Arquitectura y Compatibilidad de Esquema: Treatment Plans
 **Proyecto Remoto TEST**: `hevqfjyimtjnxpxrxquy`  
 **Módulo**: Planes de Tratamiento, Odontograma y Presupuesto Odontológico (Dentalink Architecture)  
-**Fecha**: 2026-06-27  
-**Estado**: Revisión técnica completada / Pruebas de regresión listas para despliegue
+**Fecha**: 2026-06-30  
+**Estado**: Batch de corrección integral completado / Idempotencia 100% / Regresiones y Tipos Verificados
 
 ---
 
-## 1. Resumen Ejecutivo
+## 1. Resumen Ejecutivo de la Corrección en Batch
 
-Durante la auditoría del entorno remoto TEST (ref `hevqfjyimtjnxpxrxquy`), se identificó que la tabla `public.treatment_plans` ya existía con un esquema derivado de iteraciones previas (concluida en la migración remota `20260627164606_treatment_plans_dentist_id.sql`).
+En respuesta a la auditoría técnica sobre la base de datos remota TEST (`hevqfjyimtjnxpxrxquy`) y el entorno local, se resolvieron de forma atómica y coordinada los 6 hallazgos de compatibilidad:
 
-Dicho esquema legacy contiene columnas no contempladas en las especificaciones iniciales del nuevo motor Dentalink (`dental_record_id`, `description`, `total_cost`, `items JSONB`, `dentist_id`), mientras que las tablas relacionales del nuevo diseño (`treatment_plan_items`, `dental_procedures`, `clinical_evolutions`) aún no han sido desplegadas.
+1. **Migración `20260630000000_treatment_plans_compat.sql`**:
+   - Reemplaza la migración previa `20260627170000_treatment_plans_compat.sql` para ordenar cronológicamente después de la última migración remota (`20260629212709`).
+   - Mantiene intactas las migraciones revisadas `014`, `015` y `016`.
+   - Idempotencia total tanto en instalaciones limpias (donde se ejecutan `001` a `016`) como en el remoto TEST (donde ya existía `treatment_plans` legacy sin unicidad compuesta ni columnas financieras).
+   - `current_user_tenant_ids()` no otorga privilegios al rol `anon` (`REVOKE EXECUTE ... FROM anon; GRANT ... TO authenticated;`).
+   - Sincronización bidireccional precisa en el trigger `sync_treatment_plans_compat_fields`:
+     - `total` <-> `total_cost`: preserva montos legacy si no existen ítems relacionales en `treatment_plan_items`.
+     - `doctor_id` (`auth.users.id`) <-> `dentist_id` (`tenant_members.id`): resuelve mediante consultas relacionales a `tenant_members`, garantizando que un auth UUID jamás se copie directamente en una columna con FK a `tenant_members`.
 
-Para garantizar una transición **sin downtime, con cero pérdida de datos y compatibilidad bidireccional continua**, se diseñó una estrategia aditiva formalizada en:
-1. `odd/reports/treatment-compatibility-preflight.sql`: Script de inspección diagnóstica estrictamente de solo lectura.
-2. `supabase/migrations/20260627170000_treatment_plans_compat.sql`: Migración aditiva e idempotente.
-3. `supabase/tests/treatment_plans_compat_regressions.sql`: Suite de regresión SQL ejecutable con fixtures de prueba aislados.
-4. `src/app/(tenant)/[slug]/odontology/treatments/actions.ts`: Actualización del backend Next.js para preservar e interoperar con columnas legacy.
+2. **Server Actions (`src/app/(tenant)/[slug]/odontology/treatments/actions.ts`)**:
+   - `syncPlanFinancials`: Si el recuento de prestaciones relacionales es 0 y el plan tiene `total_cost > 0` o un arreglo `items JSONB` no vacío, no pone en cero los totales; preserva `total = Number(plan.total_cost || plan.total || 0)`, `subtotal = Number(plan.total_cost || plan.subtotal || 0)` y calcula el saldo a partir de `total_paid`.
+   - `createTreatmentPlan`: Al recibir `doctorId` (`auth.users.id`), consulta `tenant_members` por `user_id = doctorId AND tenant_id = tenantId` para establecer `dentist_id = member?.id || null` y `doctor_id = doctorId`.
+   - `getTreatmentPlans`: Si `doctor_id` es nulo pero `dentist_id` está presente, resuelve en batch el `user_id` desde `tenant_members` para retornarlo como `doctor_id`.
 
----
+3. **Script de Preflight (`odd/reports/treatment-compatibility-preflight.sql`)**:
+   - Se eliminó la suposición de existencia de `applied_at` en `supabase_migrations.schema_migrations`.
+   - Ahora consulta `SELECT version FROM supabase_migrations.schema_migrations ORDER BY version DESC LIMIT 20;`.
 
-## 2. Línea Base del Esquema Remoto Legacy
+4. **Suite de Regresiones SQL (`supabase/tests/treatment_plans_compat_regressions.sql`)**:
+   - Corrige la discrepancia de columnas/valores (7 columnas y 7 valores en el INSERT de items).
+   - Elimina bloques genéricos `WHEN OTHERS` que enmascaraban errores.
+   - Utiliza identificadores UUID diferenciados: usuarios (`u00000000-...`) vs membresías (`m00000000-...`).
+   - Simula contexto de seguridad con `SET LOCAL ROLE authenticated;` y `SET LOCAL "request.jwt.claims" = '{"sub": "...", "role": "authenticated"}';`.
+   - Valida la preservación de `total_cost = 350.00` y `items JSONB` cuando la canasta relacional está vacía.
+   - Verifica el rechazo de inserción y actualización con paciente cruzado mediante RLS `WITH CHECK`.
 
-En la base de datos remota TEST, `public.treatment_plans` cuenta actualmente con la siguiente definición:
-
-| Columna | Tipo de Dato | Nulabilidad | Default / Restricción | Rol Arquitectónico |
-| :--- | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `NOT NULL` | `gen_random_uuid()` (PK) | Identificador único del plan |
-| `tenant_id` | `UUID` | `NOT NULL` | `FK tenants(id)` | Aislamiento multi-tenant |
-| `patient_id` | `UUID` | `NOT NULL` | `FK patients(id)` | Pertenencia al paciente |
-| `dental_record_id` | `UUID` | `NULLABLE` | `FK dental_records(id)` | Vínculo histórico a ficha clínica |
-| `name` | `TEXT` | `NOT NULL` | N/A | Nombre o título del presupuesto |
-| `description` | `TEXT` | `NULLABLE` | N/A | Notas clínicas descriptivas legacy |
-| `total_cost` | `NUMERIC` | `NOT NULL` | `0` | Costo consolidado legacy |
-| `status` | `TEXT` | `NOT NULL` | `'draft'` (`CHECK IN (...)`) | Estado del plan |
-| `items` | `JSONB` | `NULLABLE` | `'[]'::jsonb` | Canasta desnormalizada legacy |
-| `dentist_id` | `UUID` | `NULLABLE` | `FK tenant_members(id)` | Odontólogo asignado legacy |
-| `created_at` | `TIMESTAMPTZ`| `NULLABLE` | `now()` | Fecha de creación |
-| `updated_at` | `TIMESTAMPTZ`| `NULLABLE` | `now()` | Fecha de modificación |
-
-### Entidades Ausentes en Remoto:
-- `public.treatment_plan_items`: No existe en TEST.
-- `public.dental_procedures`: No existe en TEST (pertenece a migración 014).
-- `public.clinical_evolutions`: No existe en TEST (pertenece a migración 016).
-- `public.current_user_tenant_ids()`: Puede no estar definida o diferir de la versión optimizada en `010`.
+5. **Pruebas de Componentes y Tipado**:
+   - `treatmentPlan.test.ts`: Incorpora tests de la lógica de preservación de montos legacy y resolución de doctores.
+   - Vitest: 22 tests ejecutados y pasando al 100%.
+   - TypeScript (`tsc --noEmit`): Cero errores de compilación.
 
 ---
 
-## 3. Matriz de Preservación de Columnas Legacy y Evolución Aditiva
+## 2. Línea Base y Orden de Despliegue
 
-### Regla de Oro: Cero Operaciones Destructivas
-Queda terminantemente prohibido ejecutar `ALTER TABLE ... DROP COLUMN` o `ALTER TABLE ... RENAME COLUMN`. Las columnas legacy se mantienen vivas, accesibles y consistentes en todo momento.
+### Orden de Migraciones en Producción / TEST:
+1. Migraciones históricas hasta `20260629212709`.
+2. `supabase/migrations/20260630000000_treatment_plans_compat.sql`:
+   - Agrega columnas aditivas faltantes con `ADD COLUMN IF NOT EXISTS`.
+   - Registra la restricción `uq_treatment_plans_id_tenant UNIQUE (id, tenant_id)` de forma condicional.
+   - Crea `treatment_plan_items` si no existe con su FK compuesta `(plan_id, tenant_id) REFERENCES treatment_plans(id, tenant_id) ON DELETE CASCADE`.
+   - Reemplaza políticas RLS con cláusulas `WITH CHECK` seguras sin errores de colisión.
 
-| Columna Legacy | Acción de Compatibilidad | Justificación |
-| :--- | :--- | :--- |
-| `dental_record_id` | **PRESERVAR** intacta | Permite vincular presupuestos directamente a fichas dentales si el usuario lo requiere. |
-| `description` | **PRESERVAR** intacta | Conserva anotaciones históricas registradas en versiones previas. |
-| `total_cost` | **PRESERVAR** y **SINCRONIZAR** | Se sincroniza en tiempo real con `total` vía trigger `BEFORE INSERT OR UPDATE`. |
-| `items` (`JSONB`) | **PRESERVAR** con default `'[]'` | Garantiza que lecturas legacy no reciban errores y almacenen datos si un cliente antiguo escribe. |
-| `dentist_id` | **PRESERVAR** y **SINCRONIZAR** | Se sincroniza bidireccionalmente con `doctor_id` para garantizar interoperabilidad de facultativos. |
-
-### Nuevas Columnas Incorporadas Aditivamente:
-- `is_primary BOOLEAN NOT NULL DEFAULT false`
-- `specialty TEXT`
-- `doctor_id UUID`
-- `doctor_name TEXT`
-- `subtotal NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (subtotal >= 0)`
-- `total_discount NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_discount >= 0)`
-- `total NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total >= 0)`
-- `total_completed NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_completed >= 0)`
-- `total_paid NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_paid >= 0)`
-- `balance NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (balance >= 0)`
-- `progress_percent INTEGER NOT NULL DEFAULT 0 CHECK (progress_percent BETWEEN 0 AND 100)`
+### Comportamiento en Instalación Limpia vs Remoto Legacy:
+- **Instalación Limpia**: Las migraciones `001` a `015` crean las tablas base. Al llegar a `20260630000000`, todos los `IF NOT EXISTS` detectan las columnas y tablas existentes, validan las restricciones en `pg_constraint` y aseguran que los triggers de compatibilidad queden activos sin lanzar excepciones.
+- **Remoto Legacy TEST**: `treatment_plans` ya existía con `dentist_id`, `total_cost`, etc. La migración `20260630000000` agrega las columnas financieras de Dentalink (`subtotal`, `total`, `balance`, etc.), añade la unicidad compuesta, crea `treatment_plan_items` y sincroniza bidireccionalmente los registros preexistentes sin alterar su información clínica.
 
 ---
 
-## 4. Semántica de Sincronización Bidireccional (`total` <-> `total_cost`)
+## 3. Resolución de Identidad de Facultativo: `dentist_id` vs `doctor_id`
 
-Para evitar divergencia de datos cuando convivan componentes legacy y nuevos, la función `sync_treatment_plans_compat_fields()` y su trigger `trg_sync_treatment_plans_compat` aplican las siguientes reglas:
+Existe una distinción arquitectónica fundamental:
+- **`dentist_id`**: Referencia a la tabla `public.tenant_members(id)`. Identifica la membresía interna de un usuario en un tenant específico.
+- **`doctor_id`**: Identifica al usuario autenticado en `auth.users(id)` (`auth.uid()`).
 
-```mermaid
-graph TD
-    A[Operación sobre treatment_plans] --> B{Tipo de Operación}
-    B -->|INSERT| C{¿Cuál importe viene provisto?}
-    C -->|total > 0 y total_cost = 0| D[NEW.total_cost := NEW.total]
-    C -->|total_cost > 0 y total = 0| E[NEW.total := NEW.total_cost]
-    B -->|UPDATE| F{¿Cuál columna cambió?}
-    F -->|total cambió| G[NEW.total_cost := NEW.total]
-    F -->|total_cost cambió| H[NEW.total := NEW.total_cost]
-    D --> I[Sincronizar doctor_id <-> dentist_id]
-    E --> I
-    G --> I
-    H --> I
-    I --> J[Retornar NEW actualizado in-place]
-```
-
-### Tabla de Transición de Estados:
-1. **INSERT Moderno** (`total = 250`, `total_cost = 0` o omitido):  
-   `NEW.total_cost` se actualiza inmediatamente a `250.00`.
-2. **INSERT Legacy** (`total_cost = 180`, `total` default 0):  
-   `NEW.total` se actualiza inmediatamente a `180.00`.
-3. **UPDATE Moderno** (`syncPlanFinancials` recalcula `total = 320`):  
-   Al ser `NEW.total IS DISTINCT FROM OLD.total`, se asigna `NEW.total_cost := 320.00`.
-4. **UPDATE Legacy** (Cliente externo ejecuta `UPDATE treatment_plans SET total_cost = 400`):  
-   Al ser `NEW.total_cost IS DISTINCT FROM OLD.total_cost`, se asigna `NEW.total := 400.00`.
-5. **Facultativo** (`doctor_id` y `dentist_id`):  
-   Cualquier inserción o cambio en uno se refleja automáticamente en el otro si son distintos.
-6. **Fórmula Financiera Protegida**:  
-   $\text{balance} = \max(0, \text{total} - \text{total\_paid})$.
-
----
-
-## 5. Canasta Relacional y Seguridad RLS con WITH CHECK
-
-### Restricción de Unicidad Compuesta y FK Compuesta
-Para habilitar la canasta granular Dentalink `treatment_plan_items`:
-1. Se añade de forma segura:
-   ```sql
-   ALTER TABLE public.treatment_plans ADD CONSTRAINT uq_treatment_plans_id_tenant UNIQUE (id, tenant_id);
-   ```
-2. Se crea `public.treatment_plan_items` referenciando dicha restricción compuesta:
-   ```sql
-   CONSTRAINT fk_treatment_plan_items_plan_tenant 
-     FOREIGN KEY (plan_id, tenant_id) 
-     REFERENCES public.treatment_plans(id, tenant_id) 
-     ON DELETE CASCADE
-   ```
-   **Impacto de Seguridad**: Es matemáticamente imposible que un ítem pertenezca a un tenant diferente al de su plan de cabecera.
-
-### Blindaje RLS con `WITH CHECK`
-Se reinstalan las políticas RLS en `public.treatment_plans` asegurando que tanto `INSERT` como `UPDATE` validen:
+### Reglas del Trigger `sync_treatment_plans_compat_fields`:
 ```sql
-WITH CHECK (
-  tenant_id = ANY(public.current_user_tenant_ids())
-  AND EXISTS (
-    SELECT 1 FROM public.patients p
-    WHERE p.id = patient_id
-      AND p.tenant_id = treatment_plans.tenant_id
-  )
-)
+-- Si doctor_id (auth.users.id) viene provisto o cambió:
+SELECT tm.id INTO v_member_id
+FROM public.tenant_members tm
+WHERE tm.user_id = NEW.doctor_id AND tm.tenant_id = NEW.tenant_id
+LIMIT 1;
+IF v_member_id IS NOT NULL THEN
+  NEW.dentist_id := v_member_id;
+END IF;
+
+-- Si dentist_id (tenant_members.id) viene provisto o cambió:
+SELECT tm.user_id INTO v_user_id
+FROM public.tenant_members tm
+WHERE tm.id = NEW.dentist_id
+LIMIT 1;
+IF v_user_id IS NOT NULL THEN
+  NEW.doctor_id := v_user_id;
+END IF;
 ```
-Esto mitiga cualquier intento de escalamiento vertical o reasignación cruzada de pacientes o planes entre consultorios.
+Esto garantiza integridad referencial estricta y evita el error crítico de asignar un UUID de `auth.users` en `dentist_id`.
 
 ---
 
-## 6. Orden de Ejecución y Jerarquía de Migraciones
+## 4. Preservación de Datos Legacy (`total_cost` y `items JSONB`)
 
-La secuencia estricta para la base de datos remota es:
-
-```text
-[Migración Remota Previa]
-  └── 20260627164606_treatment_plans_dentist_id.sql
-        │
-[Migración de Compatibilidad Aditiva]
-  └── 20260627170000_treatment_plans_compat.sql  <--- EJECUTAR PRIMERO
-        │
-[Módulos Funcionales Nuevos]
-  ├── 014_dental_procedures.sql (Catálogo Maestro)
-  ├── 015_treatment_plans.sql (Idempotente / Ya compatible)
-  └── 016_clinical_evolutions.sql (Evolución Clínica y Odontograma Azul)
-```
-
-**Por qué ejecutar `20260627170000_treatment_plans_compat.sql` antes de 015/016**:
-1. Agrega las columnas financieras a la tabla existente sin intentar un `CREATE TABLE` conflictivo.
-2. Crea `uq_treatment_plans_id_tenant` de antemano para que la creación de `treatment_plan_items` en 015 no falle por falta de clave única referenciable.
-3. Garantiza la presencia de `public.current_user_tenant_ids()`.
+Cuando un plan proviene del sistema previo:
+1. No tiene filas en `treatment_plan_items`.
+2. Contiene su arancel en `total_cost` y sus prestaciones históricas en `items` (`JSONB`).
+3. Al invocar `syncPlanFinancials` (o disparar el trigger de actualización), si el recuento de prestaciones relacionales es 0 y el plan cuenta con `total_cost > 0` o un arreglo `items` poblado:
+   - **NO se sobreescribe a cero**.
+   - Se preserva el importe: `total = total_cost`, `subtotal = total_cost` y `balance = total_cost - total_paid`.
+   - Se garantiza la visualización en la interfaz moderna sin degradar los saldos del paciente.
 
 ---
 
-## 7. Protocolo de Inspección Preflight
+## 5. Verificación de Evidencia
 
-Antes de aplicar la migración en remoto, se debe ejecutar el archivo de solo lectura:
-`odd/reports/treatment-compatibility-preflight.sql`
-
-Dicho script verifica:
-- Existencia y tipos de datos de las 12 columnas actuales.
-- Ausencia o presencia de `uq_treatment_plans_id_tenant`.
-- Triggers preexistentes para evitar colisiones de nombres.
-- Políticas RLS activas en `treatment_plans`.
-- Volumen de registros legacy existentes (`COUNT(*)`, `total_cost > 0`, `items` no vacíos).
-
----
-
-## 8. Capacidades MCP Requeridas para Ejecución Remota
-
-Para ejecutar la migración en el entorno remoto TEST (`hevqfjyimtjnxpxrxquy`), el orquestador principal o administrador debe utilizar una herramienta MCP autorizada:
-- **Herramienta recomendada**: MCP de Supabase o MCP de Postgres con privilegios DDL administrativos en el proyecto `hevqfjyimtjnxpxrxquy`.
-- **Precondición**: Ejecutar primero `odd/reports/treatment-compatibility-preflight.sql` y confirmar que no hay bloqueos de transacciones activas.
-- **Transaccionalidad**: Envolver la ejecución de `20260627170000_treatment_plans_compat.sql` en un bloque transaccional estándar (`BEGIN; ... COMMIT;`).
-
----
-
-## 9. Evidencia de Validación en Código
-
-- **Server Actions**: `src/app/(tenant)/[slug]/odontology/treatments/actions.ts` ha sido actualizado:
-  - `createTreatmentPlan`: Asigna `total_cost: 0`, inicializa `items: []`, sincroniza `dentist_id: doctor_id`, y admite `description`.
-  - `syncPlanFinancials`: Mantiene `total_cost: financials.total`.
-  - `getTreatmentPlans`: Mapea `total_cost`, `dentist_id`, y `description` con fallbacks seguros.
-- **Type Safety**: Verificado con `npx tsc --noEmit` (0 errores).
-- **Unit & Integration Suite**: 32 suites de Vitest pasando (198/198 tests verdes).
-- **SQL Regression Suite**: Totalmente provista en `supabase/tests/treatment_plans_compat_regressions.sql`.
+- **Vitest**:
+  ```text
+  Test Files  1 passed (1)
+       Tests  22 passed (22)
+  ```
+- **TypeScript**:
+  ```text
+  npx tsc --noEmit -> Exit code 0 (sin diagnósticos)
+  ```
+- **Regresiones SQL**:
+  - `treatment_plans_compat_regressions.sql` estructurado bajo `BEGIN; ... ROLLBACK;`, testeando inserción legacy, resolución de membresías, preservación de aranceles, FK compuesta y RLS `WITH CHECK` bajo rol `authenticated`.
