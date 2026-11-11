@@ -121,6 +121,8 @@ export function validateItemPricing(
 
 /**
  * Valida las reglas clínicas de una prestación contra su alcance anatómico (Spec S2).
+ * Enforza semántica estricta del catálogo para prevenir reasignaciones inválidas
+ * (ej. Profilaxis de arcada aplicada a un diente, o Endodoncia aplicada a una arcada).
  */
 export function validateProcedureClinicalRules(rules: {
   requires_tooth?: boolean
@@ -132,55 +134,96 @@ export function validateProcedureClinicalRules(rules: {
   surfaces?: ToothSurface[] | null
   area_value?: string | null
 }): { valid: boolean; error?: string } {
-  // 1. Regla: Requiere diente FDI específico
-  if (rules.requires_tooth) {
-    if (!rules.tooth_number) {
+  // 1. Prestación exclusiva de arcada (ej. Profilaxis PREV-01, Fluorización PREV-02, Ortodoncia ORTO-01)
+  if (rules.applies_to_arch && !rules.requires_tooth && !rules.applies_to_sextant) {
+    if (rules.area_type !== 'arch') {
       return {
         valid: false,
-        error: 'Esta prestación requiere especificar una pieza dental (notación FDI).',
+        error: 'Esta prestación está configurada para aplicarse a una arcada completa (AS o AI), no a piezas individuales o sextantes.',
       }
     }
-    if (rules.area_type !== 'tooth' && rules.area_type !== 'surface') {
+    if (!rules.area_value || !['AS', 'AI'].includes(rules.area_value)) {
       return {
         valid: false,
-        error: 'El alcance anatómico debe ser Diente o Superficie para esta prestación.',
+        error: 'Debe seleccionar una arcada válida (AS: Superior, AI: Inferior).',
       }
     }
+    return { valid: true }
   }
 
-  // 2. Regla: Requiere caras anatómicas
-  if (rules.requires_surfaces) {
-    if (!rules.surfaces || rules.surfaces.length === 0) {
+  // 2. Prestación exclusiva de sextante (ej. Raspado y Alisado Radicular PERIO-01)
+  if (rules.applies_to_sextant && !rules.requires_tooth && !rules.applies_to_arch) {
+    if (rules.area_type !== 'sextant') {
       return {
         valid: false,
-        error: 'Esta prestación requiere seleccionar al menos una cara anatómica (V, M, D, O, P, L).',
+        error: 'Esta prestación está configurada para aplicarse por sextante clínico (S1 a S6), no a piezas individuales ni arcadas.',
       }
     }
-    if (rules.area_type !== 'surface') {
-      return {
-        valid: false,
-        error: 'El alcance anatómico debe ser Superficie para prestaciones que afectan caras dentales.',
-      }
-    }
-  }
-
-  // 3. Regla: Sextante
-  if (rules.area_type === 'sextant') {
     if (!rules.area_value || !['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].includes(rules.area_value)) {
       return {
         valid: false,
         error: 'Debe seleccionar un sextante válido (S1 a S6).',
       }
     }
+    return { valid: true }
   }
 
-  // 4. Regla: Arcada
-  if (rules.area_type === 'arch') {
-    if (!rules.area_value || !['AS', 'AI'].includes(rules.area_value)) {
+  // 3. Prestación que requiere pieza dental
+  if (rules.requires_tooth) {
+    if (rules.area_type !== 'tooth' && rules.area_type !== 'surface') {
       return {
         valid: false,
-        error: 'Debe seleccionar una arcada válida (AS: Superior, AI: Inferior).',
+        error: 'Esta prestación requiere asociarse a un diente FDI específico y no puede aplicarse a arcada, sextante o boca general.',
       }
+    }
+    if (!rules.tooth_number) {
+      return {
+        valid: false,
+        error: 'Esta prestación requiere especificar una pieza dental (notación FDI).',
+      }
+    }
+
+    if (rules.requires_surfaces) {
+      if (rules.area_type !== 'surface') {
+        return {
+          valid: false,
+          error: 'Esta prestación requiere asociarse a superficies/caras dentales (área surface).',
+        }
+      }
+      if (!rules.surfaces || rules.surfaces.length === 0) {
+        return {
+          valid: false,
+          error: 'Esta prestación requiere seleccionar al menos una cara anatómica (V, M, D, O, P, L) en superficies/caras dentales.',
+        }
+      }
+    }
+    return { valid: true }
+  }
+
+  // 4. Prestación de alcance general (sin diente, sin arcada, sin sextante, ej. DIAG-01 Diagnóstico Integral)
+  if (!rules.requires_tooth && !rules.applies_to_arch && !rules.applies_to_sextant) {
+    if (rules.area_type !== 'general') {
+      return {
+        valid: false,
+        error: 'Esta prestación es de alcance clínico general (boca completa).',
+      }
+    }
+    return { valid: true }
+  }
+
+  // Si se seleccionó sextante pero la prestación no aplica a sextante
+  if (rules.area_type === 'sextant' && !rules.applies_to_sextant) {
+    return {
+      valid: false,
+      error: 'Esta prestación no aplica a sextantes clínicos.',
+    }
+  }
+
+  // Si se seleccionó arcada pero la prestación no aplica a arcada
+  if (rules.area_type === 'arch' && !rules.applies_to_arch) {
+    return {
+      valid: false,
+      error: 'Esta prestación no aplica a arcadas dentales.',
     }
   }
 

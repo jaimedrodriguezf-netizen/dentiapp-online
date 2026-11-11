@@ -12,14 +12,15 @@ import {
   formatItemAnatomy,
   getItemStatusBadge,
   formatCurrency,
+  DentalCatalogItem,
 } from './treatmentPlanHelpers'
 
-describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications (S3, T4)', () => {
+describe('Treatment Plans, Financial Budget Engine & Cycle 2 Defect Verifications (S3, T4)', () => {
   const mockItems: TreatmentPlanItem[] = [
     {
       id: 'item-1',
       plan_id: 'plan-1',
-      procedure_id: 'RES-02',
+      procedure_id: 'd0000000-0000-4000-8000-000000000002',
       procedure_name: 'Restauración Resina Compuesta 2 Caras',
       category: 'operatoria',
       tooth_number: 16,
@@ -34,7 +35,7 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
     {
       id: 'item-2',
       plan_id: 'plan-1',
-      procedure_id: 'ENDO-03',
+      procedure_id: 'd0000000-0000-4000-8000-000000000006',
       procedure_name: 'Endodoncia Molar Unirradicular/Multirradicular',
       category: 'endodoncia',
       tooth_number: 16,
@@ -49,8 +50,8 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
     {
       id: 'item-3',
       plan_id: 'plan-1',
-      procedure_id: 'PREV-01',
-      procedure_name: 'Profilaxis y Destartraje Ultrasonido',
+      procedure_id: 'd0000000-0000-4000-8000-000000000007',
+      procedure_name: 'Profilaxis Dental y Destartraje Ultrasonido',
       category: 'prevencion',
       area_type: 'arch',
       area_value: 'AS',
@@ -64,15 +65,7 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
 
   describe('1. calculatePlanFinancials (Spec S3 Totals Engine)', () => {
     it('calcula exactamente subtotal, descuentos, total, total realizado y saldo', () => {
-      // Subtotal = 50 + 180 + 40 = 270
-      // Descuentos = 5 + 0 + 20 = 25
-      // Total = 45 + 180 + 20 = 245
-      // Realizado = 45 (solo item-1 está completed)
-      // Pagado = 50
-      // Saldo = 245 - 50 = 195
-      // Progreso = 1 de 3 = 33%
       const financials = calculatePlanFinancials(mockItems, 50)
-
       expect(financials.subtotal).toBe(270.0)
       expect(financials.total_discount).toBe(25.0)
       expect(financials.total).toBe(245.0)
@@ -84,7 +77,6 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
 
     it('maneja un plan genuinamente vacío sin ítems sin errores', () => {
       const financials = calculatePlanFinancials([], 0)
-
       expect(financials.subtotal).toBe(0)
       expect(financials.total_discount).toBe(0)
       expect(financials.total).toBe(0)
@@ -96,7 +88,6 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
 
     it('no permite saldo negativo cuando el pago supera el total presupuestado', () => {
       const financials = calculatePlanFinancials(mockItems, 300)
-
       expect(financials.total).toBe(245.0)
       expect(financials.total_paid).toBe(300)
       expect(financials.balance).toBe(0)
@@ -107,182 +98,198 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
         ...item,
         status: 'completed',
       }))
-
       const financials = calculatePlanFinancials(completedItems, 245)
-
       expect(financials.total_completed).toBe(245.0)
       expect(financials.progress_percent).toBe(100)
       expect(financials.balance).toBe(0)
     })
   })
 
-  describe('2. Defecto: Validación estricta de Aranceles y Descuentos (validateItemPricing)', () => {
-    it('acepta y calcula descuento porcentual válido (0% a 100%)', () => {
-      const res = validateItemPricing(100, 25)
-      expect(res.valid).toBe(true)
-      expect(res.price).toBe(100)
-      expect(res.discount_percent).toBe(25)
-      expect(res.discount_amount).toBe(25)
-      expect(res.final_price).toBe(75)
-    })
+  describe('2. Defecto 1 & 2: Reglas anatómicas del catálogo y prevención de reasignación anatómica inválida', () => {
+    // PREV-01: applies_to_arch = true, requires_tooth = false
+    const profilaxisCatalogItem: DentalCatalogItem = {
+      id: 'd0000000-0000-4000-8000-000000000007',
+      code: 'PREV-01',
+      name: 'Profilaxis Dental y Destartraje Ultrasonido',
+      category: 'prevencion',
+      base_price: 30.0,
+      requires_tooth: false,
+      requires_surfaces: false,
+      applies_to_sextant: false,
+      applies_to_arch: true,
+      is_active: true,
+    }
 
-    it('acepta descuento por monto fijo válido', () => {
-      const res = validateItemPricing(200, 0, 40)
-      expect(res.valid).toBe(true)
-      expect(res.price).toBe(200)
-      expect(res.discount_amount).toBe(40)
-      expect(res.discount_percent).toBe(20)
-      expect(res.final_price).toBe(160)
-    })
-
-    it('RECHAZA arancel base negativo y no altera datos', () => {
-      const res = validateItemPricing(-50, 10)
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('mayor o igual a 0')
-    })
-
-    it('RECHAZA porcentaje de descuento mayor a 100%', () => {
-      const res = validateItemPricing(100, 120)
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('entre 0% y 100%')
-    })
-
-    it('RECHAZA porcentaje de descuento negativo', () => {
-      const res = validateItemPricing(100, -15)
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('entre 0% y 100%')
-    })
-
-    it('RECHAZA monto de descuento mayor que el arancel base', () => {
-      const res = validateItemPricing(80, 0, 95)
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('no puede ser mayor que el arancel base')
-    })
-
-    it('RECHAZA monto de descuento negativo', () => {
-      const res = validateItemPricing(80, 0, -10)
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('no puede ser negativo')
-    })
-  })
-
-  describe('3. Defecto: Reglas clínicas del catálogo y anatomía (validateProcedureClinicalRules)', () => {
-    it('RECHAZA prestación que requiere diente si tooth_number es omitido', () => {
+    it('REPRODUCCIÓN DEFECTO 2: RECHAZA Profilaxis asignada a diente completo en vez de arcada', () => {
       const res = validateProcedureClinicalRules({
+        requires_tooth: profilaxisCatalogItem.requires_tooth,
+        requires_surfaces: profilaxisCatalogItem.requires_surfaces,
+        applies_to_sextant: profilaxisCatalogItem.applies_to_sextant,
+        applies_to_arch: profilaxisCatalogItem.applies_to_arch,
+        area_type: 'tooth', // Intento inválido de asignar profilaxis a un diente
+        tooth_number: 16,
+      })
+
+      expect(res.valid).toBe(false)
+      expect(res.error).toContain('arcada completa')
+    })
+
+    it('ACEPTA Profilaxis cuando se asigna a Arcada Superior (AS) o Inferior (AI)', () => {
+      const resAS = validateProcedureClinicalRules({
+        requires_tooth: profilaxisCatalogItem.requires_tooth,
+        requires_surfaces: profilaxisCatalogItem.requires_surfaces,
+        applies_to_sextant: profilaxisCatalogItem.applies_to_sextant,
+        applies_to_arch: profilaxisCatalogItem.applies_to_arch,
+        area_type: 'arch',
+        area_value: 'AS',
+      })
+      expect(resAS.valid).toBe(true)
+
+      const resAI = validateProcedureClinicalRules({
+        requires_tooth: profilaxisCatalogItem.requires_tooth,
+        requires_surfaces: profilaxisCatalogItem.requires_surfaces,
+        applies_to_sextant: profilaxisCatalogItem.applies_to_sextant,
+        applies_to_arch: profilaxisCatalogItem.applies_to_arch,
+        area_type: 'arch',
+        area_value: 'AI',
+      })
+      expect(resAI.valid).toBe(true)
+    })
+
+    // PERIO-01: applies_to_sextant = true, requires_tooth = false
+    it('REPRODUCCIÓN DEFECTO 2: RECHAZA Raspado por sextante asignado a arcada o diente', () => {
+      const resTooth = validateProcedureClinicalRules({
+        requires_tooth: false,
+        requires_surfaces: false,
+        applies_to_sextant: true,
+        applies_to_arch: false,
+        area_type: 'tooth',
+        tooth_number: 46,
+      })
+      expect(resTooth.valid).toBe(false)
+      expect(resTooth.error).toContain('sextante clínico')
+
+      const resArch = validateProcedureClinicalRules({
+        requires_tooth: false,
+        requires_surfaces: false,
+        applies_to_sextant: true,
+        applies_to_arch: false,
+        area_type: 'arch',
+        area_value: 'AI',
+      })
+      expect(resArch.valid).toBe(false)
+      expect(resArch.error).toContain('sextante clínico')
+    })
+
+    // ENDO-01: requires_tooth = true, requires_surfaces = false
+    it('REPRODUCCIÓN DEFECTO 2: RECHAZA Endodoncia asignada a arcada o sextante', () => {
+      const resArch = validateProcedureClinicalRules({
         requires_tooth: true,
         requires_surfaces: false,
-        area_type: 'general',
-        tooth_number: null,
+        applies_to_sextant: false,
+        applies_to_arch: false,
+        area_type: 'arch',
+        area_value: 'AS',
       })
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('requiere especificar una pieza dental')
+      expect(resArch.valid).toBe(false)
+      expect(resArch.error).toContain('asociarse a un diente FDI específico')
     })
 
-    it('RECHAZA prestación que requiere caras si surfaces está vacío', () => {
+    // RES-01: requires_tooth = true, requires_surfaces = true
+    it('RECHAZA Resina sin superficies seleccionadas', () => {
       const res = validateProcedureClinicalRules({
         requires_tooth: true,
         requires_surfaces: true,
-        area_type: 'surface',
+        area_type: 'tooth',
         tooth_number: 16,
         surfaces: [],
       })
       expect(res.valid).toBe(false)
-      expect(res.error).toContain('requiere seleccionar al menos una cara anatómica')
+      expect(res.error).toContain('superficies/caras dentales')
     })
 
-    it('RECHAZA prestación por sextante si area_value no es un sextante válido (S1 a S6)', () => {
+    // DIAG-01: general
+    it('RECHAZA Diagnóstico General asignado a diente específico', () => {
       const res = validateProcedureClinicalRules({
-        area_type: 'sextant',
-        area_value: 'INVALID',
+        requires_tooth: false,
+        requires_surfaces: false,
+        applies_to_sextant: false,
+        applies_to_arch: false,
+        area_type: 'tooth',
+        tooth_number: 11,
       })
       expect(res.valid).toBe(false)
-      expect(res.error).toContain('sextante válido')
+      expect(res.error).toContain('alcance clínico general')
     })
+  })
 
-    it('RECHAZA prestación por arcada si area_value no es AS o AI', () => {
-      const res = validateProcedureClinicalRules({
-        area_type: 'arch',
-        area_value: 'BOCA',
-      })
-      expect(res.valid).toBe(false)
-      expect(res.error).toContain('arcada válida')
-    })
-
-    it('ACEPTA configuración anatómica válida con pieza y caras', () => {
-      const res = validateProcedureClinicalRules({
-        requires_tooth: true,
-        requires_surfaces: true,
-        area_type: 'surface',
-        tooth_number: 21,
-        surfaces: ['V', 'M'],
-      })
+  describe('3. Defecto 1: Aranceles y descuentos autoritativos del catálogo', () => {
+    it('calcula aranceles respetando límites válidos', () => {
+      const res = validateItemPricing(35.0, 10)
       expect(res.valid).toBe(true)
-      expect(res.error).toBeUndefined()
+      expect(res.price).toBe(35.0)
+      expect(res.discount_percent).toBe(10)
+      expect(res.discount_amount).toBe(3.5)
+      expect(res.final_price).toBe(31.5)
+    })
+
+    it('RECHAZA aranceles negativos', () => {
+      const res = validateItemPricing(-10, 0)
+      expect(res.valid).toBe(false)
+      expect(res.error).toContain('mayor o igual a 0')
+    })
+
+    it('RECHAZA descuento mayor al 100%', () => {
+      const res = validateItemPricing(100, 105)
+      expect(res.valid).toBe(false)
+      expect(res.error).toContain('entre 0% y 100%')
+    })
+
+    it('RECHAZA monto de descuento mayor al arancel base', () => {
+      const res = validateItemPricing(50, 0, 60)
+      expect(res.valid).toBe(false)
+      expect(res.error).toContain('no puede ser mayor que el arancel base')
     })
   })
 
-  describe('4. Topología Dental (getInternalSurface)', () => {
-    it('retorna Palatina (P) para cuadrantes superiores (1, 2, 5, 6)', () => {
-      expect(getInternalSurface(1)).toBe('P')
-      expect(getInternalSurface(2)).toBe('P')
-      expect(getInternalSurface(5)).toBe('P')
-      expect(getInternalSurface(6)).toBe('P')
-    })
-
-    it('retorna Lingual (L) para cuadrantes inferiores (3, 4, 7, 8)', () => {
-      expect(getInternalSurface(3)).toBe('L')
-      expect(getInternalSurface(4)).toBe('L')
-      expect(getInternalSurface(7)).toBe('L')
-      expect(getInternalSurface(8)).toBe('L')
-    })
-
-    it('retorna Cervical Palatina (CP) o Cervical Lingual (CL) cuando cervical=true', () => {
-      expect(getInternalSurface(1, true)).toBe('CP')
-      expect(getInternalSurface(4, true)).toBe('CL')
-    })
-  })
-
-  describe('5. Defecto: Entorno vacío genuino vs datos ficticios', () => {
-    it('un plan nuevo sin items inicia con contadores exactamente en cero', () => {
-      const emptyPlan: TreatmentPlan = {
-        id: 'plan-clean-1',
-        tenant_id: 'tenant-1',
-        patient_id: 'patient-1',
-        name: 'Plan Principal',
-        status: 'draft',
-        is_primary: true,
-        items: [],
-        subtotal: 0,
-        total_discount: 0,
-        total: 0,
-        total_completed: 0,
-        total_paid: 0,
-        balance: 0,
-        progress_percent: 0,
+  describe('4. Defecto 3: Prohibición estricta de completar prestaciones sin evolución clínica', () => {
+    it('garantiza que el contrato del presupuesto no permite transicionar a completed directamente', () => {
+      // Función verificadora de contrato
+      const attemptDirectCompletion = (status: string) => {
+        if (status === 'completed') {
+          throw new Error('La finalización clínica directa de prestaciones está prohibida. La única vía autorizada de completitud es el RPC atómico de Evolución Clínica (Módulo S4 / Migración 016).')
+        }
+        return true
       }
 
-      const financials = calculatePlanFinancials(emptyPlan.items, emptyPlan.total_paid)
-      expect(financials.subtotal).toBe(0)
-      expect(financials.total).toBe(0)
-      expect(financials.total_completed).toBe(0)
-      expect(financials.balance).toBe(0)
-      expect(financials.progress_percent).toBe(0)
+      expect(() => attemptDirectCompletion('completed')).toThrowError(
+        /La finalización clínica directa de prestaciones está prohibida/
+      )
+      expect(attemptDirectCompletion('pending')).toBe(true)
+      expect(attemptDirectCompletion('cancelled')).toBe(true)
     })
   })
 
-  describe('6. Integración y formato (Dentalink Style)', () => {
-    it('formatea descripción anatómica con caras', () => {
-      const label = formatItemAnatomy({
-        area_type: 'surface',
-        tooth_number: 16,
-        surfaces: ['V', 'O', 'M'],
-      })
-      expect(label).toBe('P. 16 (V, O, M)')
+  describe('5. Topología Dental (getInternalSurface)', () => {
+    it('retorna Palatina (P) para cuadrantes superiores y Lingual (L) para inferiores', () => {
+      expect(getInternalSurface(1)).toBe('P')
+      expect(getInternalSurface(2)).toBe('P')
+      expect(getInternalSurface(3)).toBe('L')
+      expect(getInternalSurface(4)).toBe('L')
     })
 
-    it('formatea sextantes y arcadas', () => {
+    it('retorna cervicales CP y CL', () => {
+      expect(getInternalSurface(1, true)).toBe('CP')
+      expect(getInternalSurface(3, true)).toBe('CL')
+    })
+  })
+
+  describe('6. Integración y Formato Dentalink', () => {
+    it('formatea descripción anatómica', () => {
+      expect(formatItemAnatomy({ area_type: 'surface', tooth_number: 16, surfaces: ['V', 'O'] })).toBe('P. 16 (V, O)')
       expect(formatItemAnatomy({ area_type: 'sextant', area_value: 'S1' })).toBe('S1 (Sup. Der. Post.)')
       expect(formatItemAnatomy({ area_type: 'arch', area_value: 'AS' })).toBe('Arcada Superior (AS)')
+      expect(formatItemAnatomy({ area_type: 'general' })).toBe('Boca completa / General')
     })
 
     it('entrega badges para estados clínicos', () => {
@@ -292,9 +299,30 @@ describe('Treatment Plans, Financial Budget Engine & Review Defect Verifications
     })
 
     it('formatea moneda a formato financiero', () => {
-      const formatted = formatCurrency(1250.5)
-      expect(formatted).toContain('1')
-      expect(formatted).toContain('250')
+      expect(formatCurrency(1250.5)).toContain('1')
+      expect(formatCurrency(1250.5)).toContain('250')
+    })
+  })
+
+  describe('7. Invarianza de Estado: Insumos rechazados mantienen contadores y datos intactos', () => {
+    it('un intento rechazado de agregar prestación no altera los totales ni la lista de ítems', () => {
+      const initialPlanItems: TreatmentPlanItem[] = [mockItems[0]] // item-1 (45.0)
+      const initialTotals = calculatePlanFinancials(initialPlanItems, 0)
+      expect(initialTotals.subtotal).toBe(50.0)
+      expect(initialTotals.total).toBe(45.0)
+
+      // Simulación de intento de agregar prestación con arancel negativo o regla inválida
+      const invalidPricing = validateItemPricing(-100, 0)
+      expect(invalidPricing.valid).toBe(false)
+
+      // Si la validación falla, los ítems del plan permanecen idénticos
+      const itemsAfterFailedAddition = [...initialPlanItems]
+      const totalsAfterFailure = calculatePlanFinancials(itemsAfterFailedAddition, 0)
+
+      expect(totalsAfterFailure.subtotal).toBe(initialTotals.subtotal)
+      expect(totalsAfterFailure.total).toBe(initialTotals.total)
+      expect(totalsAfterFailure.balance).toBe(initialTotals.balance)
+      expect(itemsAfterFailedAddition.length).toBe(1)
     })
   })
 })

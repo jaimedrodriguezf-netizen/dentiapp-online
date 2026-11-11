@@ -331,64 +331,52 @@ export async function addPlanItem(
   await assertPlanBelongsToTenant(supabase, planId, tenantId)
 
   // 2. CONSULTA SERVER-AUTHORITATIVE AL CATÁLOGO MAESTRO (Migración 014)
-  let procedureName = itemData.procedure_name || ''
-  let category: ProcedureCategory = itemData.category || 'operatoria'
-  let authoritativePrice = itemData.price !== undefined ? Number(itemData.price) : 0
+  // Fail-closed estricto: el procedimiento DEBE existir en dental_procedures, estar activo y pertenecer al tenant o catálogo global
+  const { data: catalogProc, error: procErr } = await supabase
+    .from('dental_procedures')
+    .select('*')
+    .or(`id.eq.${itemData.procedure_id},code.eq.${itemData.procedure_id}`)
+    .or(`tenant_id.is.null,tenant_id.eq.${tenantId}`)
+    .eq('is_active', true)
+    .maybeSingle()
 
-  // Intentamos obtener el procedimiento real desde dental_procedures
-  try {
-    const { data: catalogProc } = await supabase
-      .from('dental_procedures')
-      .select('*')
-      .or(`id.eq.${itemData.procedure_id},code.eq.${itemData.procedure_id}`)
-      .or(`tenant_id.is.null,tenant_id.eq.${tenantId}`)
-      .maybeSingle()
-
-    if (catalogProc) {
-      procedureName = catalogProc.name
-      category = catalogProc.category as ProcedureCategory
-      if (itemData.price === undefined || itemData.price === null) {
-        authoritativePrice = Number(catalogProc.base_price)
-      }
-
-      // Validar reglas clínicas del catálogo (Spec S2)
-      const ruleValidation = validateProcedureClinicalRules({
-        requires_tooth: catalogProc.requires_tooth,
-        requires_surfaces: catalogProc.requires_surfaces,
-        applies_to_sextant: catalogProc.applies_to_sextant,
-        applies_to_arch: catalogProc.applies_to_arch,
-        area_type: itemData.area_type,
-        tooth_number: itemData.tooth_number,
-        surfaces: itemData.surfaces,
-        area_value: itemData.area_value,
-      })
-
-      if (!ruleValidation.valid) {
-        throw new Error(`Regla clínica infringida: ${ruleValidation.error}`)
-      }
-    }
-  } catch (err: unknown) {
-    if (err instanceof Error && err.message.startsWith('Regla clínica infringida:')) {
-      throw err
-    }
-    // Si la tabla dental_procedures no está instanciada o el ID es manual, continuamos con validación genérica
+  if (procErr || !catalogProc) {
+    throw new Error('Prestación no encontrada, inactiva o no disponible en el catálogo de este consultorio.')
   }
 
-  if (!procedureName.trim()) {
-    throw new Error('El nombre de la prestación odontológica es obligatorio.')
+  // Se adoptan estrictamente los valores del catálogo (fail closed contra manipulaciones de cliente)
+  const procedureId = catalogProc.id // UUID real persistido
+  const procedureName = catalogProc.name
+  const category = catalogProc.category as ProcedureCategory
+  const authoritativeBasePrice = Number(catalogProc.base_price) // Arancel base del servidor (sin override de cliente)
+
+  // Validar reglas clínicas del catálogo (Spec S2)
+  const ruleValidation = validateProcedureClinicalRules({
+    requires_tooth: catalogProc.requires_tooth,
+    requires_surfaces: catalogProc.requires_surfaces,
+    applies_to_sextant: catalogProc.applies_to_sextant,
+    applies_to_arch: catalogProc.applies_to_arch,
+    area_type: itemData.area_type,
+    tooth_number: itemData.tooth_number,
+    surfaces: itemData.surfaces,
+    area_value: itemData.area_value,
+  })
+
+  if (!ruleValidation.valid) {
+    throw new Error(`Regla clínica infringida: ${ruleValidation.error}`)
   }
 
-  // 3. VALIDACIÓN ESTRICTA DE PRECIOS Y DESCUENTOS
-  const pricing = validateItemPricing(authoritativePrice, itemData.discount_percent, itemData.discount_amount)
+  // 3. VALIDACIÓN ESTRICTA DE PRECIOS Y DESCUENTOS SOBRE EL ARANCEL DEL SERVIDOR
+  const pricing = validateItemPricing(authoritativeBasePrice, itemData.discount_percent, itemData.discount_amount)
   if (!pricing.valid) {
     throw new Error(`Error en arancel/descuento: ${pricing.error}`)
   }
 
-  // 4. INSERCIÓN DE LA PRESTACIÓN CON TENANT COHERENTE
+  // 4. INSERCIÓN DE LA PRESTACIÓN CON TENANT COHERENTE Y UUID REAL DEL CATÁLOGO
   const payload = {
     plan_id: planId,
     tenant_id: tenantId,
-    procedure_id: itemData.procedure_id,
+    procedure_id: procedureId,
     procedure_name: procedureName,
     category: category,
     tooth_number: itemData.tooth_number || null,
@@ -544,27 +532,19 @@ export async function updateItemStatus(
     throw new Error('Prestación no encontrada o no pertenece a este consultorio.')
   }
 
-  // Protección del flujo de evolución clínica: no marcar completado directamente sin contexto de evolución
-  if (status === 'completed' && !metadata?.evolution_id && !metadata?.completedBy) {
+  // Protección del flujo de evolución clínica: prohibir completamente transicionar a completed
+  // La completitud clínica de prestaciones es potestad exclusiva del RPC atómico de Evolución Clínica (Módulo S4 / Migración 016)
+  if (status === 'completed') {
     throw new Error(
-      'La finalización clínica de una prestación debe ejecutarse a través del flujo de Evolución Clínica (S4) para registrar odontólogo, fecha y notas de procedimiento.'
+      'La finalización clínica directa de prestaciones está prohibida. La única vía autorizada de completitud es el RPC atómico de Evolución Clínica (Módulo S4 / Migración 016).'
     )
   }
 
-  const isCompleted = status === 'completed'
   const updatePayload: Record<string, unknown> = {
     status,
+    completed_at: null,
+    completed_by: null,
     updated_at: new Date().toISOString(),
-  }
-
-  if (isCompleted) {
-    updatePayload.completed_at = new Date().toISOString()
-    updatePayload.completed_by = metadata?.completedBy || userId
-    if (metadata?.doctorId) updatePayload.doctor_id = metadata.doctorId
-    if (metadata?.doctorName) updatePayload.doctor_name = metadata.doctorName
-  } else {
-    updatePayload.completed_at = null
-    updatePayload.completed_by = null
   }
 
   if (metadata?.notes !== undefined) {

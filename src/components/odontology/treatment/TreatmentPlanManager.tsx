@@ -66,8 +66,9 @@ export default function TreatmentPlanManager({
   const [isCreatePlanModalOpen, setIsCreatePlanModalOpen] = useState(false)
   const [newPlanName, setNewPlanName] = useState('Plan Principal')
   const [newPlanSpecialty, setNewPlanSpecialty] = useState('')
-  const [newPlanIsPrimary, setNewPlanIsPrimary] = useState(false)
+  const [newPlanIsPrimary, setNewPlanIsPrimary] = useState(() => initialPlans.length === 0)
   const [isCreatingPlan, setIsCreatingPlan] = useState(false)
+  const [createPlanError, setCreatePlanError] = useState<string | null>(null)
 
   // Notificaciones honestas de éxito o error
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null)
@@ -98,6 +99,7 @@ export default function TreatmentPlanManager({
   // 1. Crear nuevo plan
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault()
+    setCreatePlanError(null)
     if (!newPlanName.trim()) return
 
     setIsCreatingPlan(true)
@@ -146,9 +148,12 @@ export default function TreatmentPlanManager({
       setNewPlanName('')
       setNewPlanSpecialty('')
       setNewPlanIsPrimary(false)
+      setCreatePlanError(null)
       showFeedback('Plan de tratamiento creado exitosamente', 'success')
     } catch (err: unknown) {
-      showFeedback(err instanceof Error ? err.message : 'Error al crear el plan', 'error')
+      const errMsg = err instanceof Error ? err.message : 'Error al crear el plan'
+      setCreatePlanError(errMsg)
+      showFeedback(errMsg, 'error')
     } finally {
       setIsCreatingPlan(false)
     }
@@ -347,95 +352,135 @@ export default function TreatmentPlanManager({
   // Renderizado del estado vacío genuino si el paciente no tiene planes creados
   if (plans.length === 0) {
     return (
-      <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center max-w-lg mx-auto">
-        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-4">
-          <FolderPlus className="w-8 h-8" />
-        </div>
-        <h3 className="text-base font-black text-gray-900 tracking-tight">Sin Planes de Tratamiento</h3>
-        <p className="text-xs text-gray-500 mt-1 mb-6 leading-relaxed">
-          Este paciente aún no tiene presupuestos o planes de tratamiento registrados. Podés crear un Plan Principal para comenzar a agregar prestaciones.
-        </p>
-        <button
-          type="button"
-          onClick={() => setIsCreatePlanModalOpen(true)}
-          disabled={isReadOnly}
-          className="btn btn-primary rounded-xl font-black bg-blue-600 hover:bg-blue-700 text-white border-none shadow-md shadow-blue-100 px-5"
-        >
-          <Plus className="w-4 h-4 mr-1.5" />
-          Crear Primer Plan
-        </button>
-
-        {/* Modal para Crear Primer Plan */}
-        {isCreatePlanModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs animate-in fade-in">
-            <div className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 text-left">
-              <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gray-50/70">
-                <h4 className="text-sm font-black text-gray-900">Crear Plan de Tratamiento</h4>
-                <button
-                  type="button"
-                  onClick={() => setIsCreatePlanModalOpen(false)}
-                  className="text-gray-400 hover:text-gray-600"
-                >
-                  ✕
-                </button>
-              </div>
-              <form onSubmit={handleCreatePlan} className="p-6 space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Nombre del Plan</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ej. Plan Principal, Ortodoncia..."
-                    value={newPlanName}
-                    onChange={(e) => setNewPlanName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs font-bold border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Especialidad (Opcional)</label>
-                  <input
-                    type="text"
-                    placeholder="Ej. Integral, Endodoncia, Prótesis..."
-                    value={newPlanSpecialty}
-                    onChange={(e) => setNewPlanSpecialty(e.target.value)}
-                    className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 pt-1">
-                  <input
-                    type="checkbox"
-                    id="first-plan-primary"
-                    checked={true}
-                    readOnly
-                    className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <label htmlFor="first-plan-primary" className="text-xs font-semibold text-gray-700">
-                    Establecer como Plan Principal del paciente
-                  </label>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatePlanModalOpen(false)}
-                    className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isCreatingPlan}
-                    className="px-5 py-2 text-xs font-black bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-100"
-                  >
-                    {isCreatingPlan ? 'Creando...' : 'Crear Plan'}
-                  </button>
-                </div>
-              </form>
-            </div>
+      <div className="relative">
+        {/* Toast Feedback Honesto en Estado Vacío */}
+        {feedback && (
+          <div
+            role="alert"
+            className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold animate-in fade-in slide-in-from-bottom-2 ${
+              feedback.type === 'error'
+                ? 'bg-red-900 text-white border border-red-700'
+                : 'bg-gray-900 text-white'
+            }`}
+          >
+            {feedback.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-red-300 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
+            <span>{feedback.message}</span>
           </div>
         )}
+
+        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center max-w-lg mx-auto">
+          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-4">
+            <FolderPlus className="w-8 h-8" />
+          </div>
+          <h3 className="text-base font-black text-gray-900 tracking-tight">Sin Planes de Tratamiento</h3>
+          <p className="text-xs text-gray-500 mt-1 mb-6 leading-relaxed">
+            Este paciente aún no tiene presupuestos o planes de tratamiento registrados. Podés crear un Plan Principal para comenzar a agregar prestaciones.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setCreatePlanError(null)
+              setIsCreatePlanModalOpen(true)
+            }}
+            disabled={isReadOnly}
+            className="btn btn-primary rounded-xl font-black bg-blue-600 hover:bg-blue-700 text-white border-none shadow-md shadow-blue-100 px-5"
+          >
+            <Plus className="w-4 h-4 mr-1.5" />
+            Crear Primer Plan
+          </button>
+
+          {/* Modal para Crear Primer Plan */}
+          {isCreatePlanModalOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs animate-in fade-in">
+              <div className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 text-left">
+                <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gray-50/70">
+                  <h4 className="text-sm font-black text-gray-900">Crear Plan de Tratamiento</h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatePlanError(null)
+                      setIsCreatePlanModalOpen(false)
+                    }}
+                    className="text-gray-400 hover:text-gray-600"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <form onSubmit={handleCreatePlan} className="p-6 space-y-4">
+                  {createPlanError && (
+                    <div
+                      role="alert"
+                      className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-bold flex items-center gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{createPlanError}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Nombre del Plan</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ej. Plan Principal, Ortodoncia..."
+                      value={newPlanName}
+                      onChange={(e) => setNewPlanName(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-bold border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">Especialidad (Opcional)</label>
+                    <input
+                      type="text"
+                      placeholder="Ej. Integral, Endodoncia, Prótesis..."
+                      value={newPlanSpecialty}
+                      onChange={(e) => setNewPlanSpecialty(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <input
+                      type="checkbox"
+                      id="first-plan-primary"
+                      checked={newPlanIsPrimary}
+                      onChange={(e) => setNewPlanIsPrimary(e.target.checked)}
+                      className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <label htmlFor="first-plan-primary" className="text-xs font-semibold text-gray-700">
+                      Establecer como Plan Principal del paciente
+                    </label>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreatePlanError(null)
+                        setIsCreatePlanModalOpen(false)
+                      }}
+                      className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isCreatingPlan}
+                      className="px-5 py-2 text-xs font-black bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-100"
+                    >
+                      {isCreatingPlan ? 'Creando...' : 'Crear Plan'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     )
   }
@@ -566,13 +611,26 @@ export default function TreatmentPlanManager({
               <h4 className="text-sm font-black text-gray-900">Crear Nuevo Plan de Tratamiento</h4>
               <button
                 type="button"
-                onClick={() => setIsCreatePlanModalOpen(false)}
+                onClick={() => {
+                  setCreatePlanError(null)
+                  setIsCreatePlanModalOpen(false)
+                }}
                 className="text-gray-400 hover:text-gray-600"
               >
                 ✕
               </button>
             </div>
             <form onSubmit={handleCreatePlan} className="p-6 space-y-4">
+              {createPlanError && (
+                <div
+                  role="alert"
+                  className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-bold flex items-center gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{createPlanError}</span>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1">Nombre del Plan</label>
                 <input

@@ -99,7 +99,14 @@ CREATE POLICY "Members can insert treatment plans for their tenant"
 CREATE POLICY "Members can update treatment plans for their tenant"
   ON public.treatment_plans FOR UPDATE
   USING (tenant_id = ANY(public.current_user_tenant_ids()))
-  WITH CHECK (tenant_id = ANY(public.current_user_tenant_ids()));
+  WITH CHECK (
+    tenant_id = ANY(public.current_user_tenant_ids())
+    AND EXISTS (
+      SELECT 1 FROM public.patients p
+      WHERE p.id = patient_id
+        AND p.tenant_id = treatment_plans.tenant_id
+    )
+  );
 
 CREATE POLICY "Members can delete treatment plans for their tenant"
   ON public.treatment_plans FOR DELETE
@@ -124,7 +131,14 @@ CREATE POLICY "Members can insert treatment plan items for their tenant"
 CREATE POLICY "Members can update treatment plan items for their tenant"
   ON public.treatment_plan_items FOR UPDATE
   USING (tenant_id = ANY(public.current_user_tenant_ids()))
-  WITH CHECK (tenant_id = ANY(public.current_user_tenant_ids()));
+  WITH CHECK (
+    tenant_id = ANY(public.current_user_tenant_ids())
+    AND EXISTS (
+      SELECT 1 FROM public.treatment_plans tp
+      WHERE tp.id = plan_id
+        AND tp.tenant_id = treatment_plan_items.tenant_id
+    )
+  );
 
 CREATE POLICY "Members can delete treatment plan items for their tenant"
   ON public.treatment_plan_items FOR DELETE

@@ -24,10 +24,10 @@ import {
   formatCurrency,
 } from './treatmentPlanHelpers'
 
-// Procedimientos estándar del catálogo maestro (Migración 014) para fallback
+// Procedimientos estándar del catálogo maestro (Migración 014) con sus UUIDs fijos y determinísticos
 const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
   {
-    id: 'RES-01',
+    id: 'd0000000-0000-4000-8000-000000000001',
     code: 'RES-01',
     name: 'Obturación Resina Simple (1 cara)',
     category: 'operatoria',
@@ -39,7 +39,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'RES-02',
+    id: 'd0000000-0000-4000-8000-000000000002',
     code: 'RES-02',
     name: 'Obturación Resina Compuesta (2 caras)',
     category: 'operatoria',
@@ -51,7 +51,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'RES-03',
+    id: 'd0000000-0000-4000-8000-000000000003',
     code: 'RES-03',
     name: 'Obturación Resina Compleja (3 o más caras)',
     category: 'operatoria',
@@ -63,7 +63,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'ENDO-01',
+    id: 'd0000000-0000-4000-8000-000000000004',
     code: 'ENDO-01',
     name: 'Endodoncia Unirradicular',
     category: 'endodoncia',
@@ -75,7 +75,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'ENDO-03',
+    id: 'd0000000-0000-4000-8000-000000000006',
     code: 'ENDO-03',
     name: 'Endodoncia Multirradicular',
     category: 'endodoncia',
@@ -87,7 +87,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'PREV-01',
+    id: 'd0000000-0000-4000-8000-000000000007',
     code: 'PREV-01',
     name: 'Profilaxis Dental y Destartraje Ultrasonido',
     category: 'prevencion',
@@ -99,7 +99,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'PREV-02',
+    id: 'd0000000-0000-4000-8000-000000000008',
     code: 'PREV-02',
     name: 'Aplicación Tópica de Flúor Barniz',
     category: 'prevencion',
@@ -111,7 +111,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'CIR-01',
+    id: 'd0000000-0000-4000-8000-000000000010',
     code: 'CIR-01',
     name: 'Exodoncia Simple',
     category: 'cirugia',
@@ -123,7 +123,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'CIR-02',
+    id: 'd0000000-0000-4000-8000-000000000011',
     code: 'CIR-02',
     name: 'Exodoncia Quirúrgica / Tercer Molar',
     category: 'cirugia',
@@ -135,7 +135,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'PROT-01',
+    id: 'd0000000-0000-4000-8000-000000000012',
     code: 'PROT-01',
     name: 'Corona Zirconio Monolítico',
     category: 'protesis',
@@ -147,7 +147,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'PERIO-01',
+    id: 'd0000000-0000-4000-8000-000000000014',
     code: 'PERIO-01',
     name: 'Raspado y Alisado Radicular por Sextante',
     category: 'periodoncia',
@@ -159,7 +159,7 @@ const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
     is_active: true,
   },
   {
-    id: 'DIAG-01',
+    id: 'd0000000-0000-4000-8000-000000000015',
     code: 'DIAG-01',
     name: 'Evaluación y Diagnóstico Odontológico Integral',
     category: 'diagnostico',
@@ -197,7 +197,9 @@ export default function AddTreatmentItemModal({
   catalogProcedures = DEFAULT_CATALOG_PROCEDURES,
   onAddItem,
 }: AddTreatmentItemModalProps) {
-  const [selectedProcedureId, setSelectedProcedureId] = useState<string>(catalogProcedures[0]?.id || 'RES-01')
+  const [selectedProcedureId, setSelectedProcedureId] = useState<string>(
+    catalogProcedures[0]?.id || 'd0000000-0000-4000-8000-000000000001'
+  )
   const [areaType, setAreaType] = useState<DentalAreaType>('surface')
   const [selectedTooth, setSelectedTooth] = useState<number>(16)
   const [selectedSurfaces, setSelectedSurfaces] = useState<ToothSurface[]>(['O'])
@@ -549,20 +551,20 @@ export default function AddTreatmentItemModal({
             </div>
           )}
 
-          {/* 4. Arancel Base y Descuento */}
+          {/* 4. Arancel Base (Autoritativo del Catálogo) y Descuento */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
-                Arancel ($)
+                Arancel Base ($) <span className="text-[10px] text-gray-400 font-normal">(Catálogo)</span>
               </label>
               <input
                 type="number"
                 step="0.01"
                 min="0"
-                required
+                readOnly
                 value={price}
-                onChange={(e) => setPrice(parseFloat(e.target.value) || 0)}
-                className="w-full px-3 py-2 text-xs font-black border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 text-xs font-black border border-gray-200 rounded-xl bg-gray-100 text-gray-700 cursor-not-allowed"
+                title="El arancel base se define autoritativamente desde el catálogo maestro"
               />
             </div>
 
