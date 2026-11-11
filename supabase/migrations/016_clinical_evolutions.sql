@@ -24,19 +24,98 @@ CREATE TABLE IF NOT EXISTS public.clinical_evolutions (
 -- Habilitar Seguridad a Nivel de Fila (RLS)
 ALTER TABLE public.clinical_evolutions ENABLE ROW LEVEL SECURITY;
 
--- Políticas RLS basadas en pertenencia al tenant
+-- Función de validación de coherencia relacional para inserciones o actualizaciones directas
+-- Evita mezclas de tenants/pacientes/planes incluso si un usuario tiene membresía en múltiples clínicas
+CREATE OR REPLACE FUNCTION public.check_clinical_evolutions_coherence()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_patient_tenant UUID;
+  v_plan_tenant UUID;
+  v_plan_patient UUID;
+BEGIN
+  -- Validar que el paciente exista y pertenezca al mismo tenant
+  SELECT p.tenant_id INTO v_patient_tenant
+  FROM public.patients p
+  WHERE p.id = NEW.patient_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Incoherencia relacional: Paciente no encontrado.';
+  END IF;
+
+  IF v_patient_tenant <> NEW.tenant_id THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El paciente no pertenece al tenant de la evolucion.';
+  END IF;
+
+  -- Validar que el plan exista y pertenezca al mismo tenant y paciente
+  SELECT tp.tenant_id, tp.patient_id INTO v_plan_tenant, v_plan_patient
+  FROM public.treatment_plans tp
+  WHERE tp.id = NEW.plan_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Incoherencia relacional: Plan de tratamiento no encontrado.';
+  END IF;
+
+  IF v_plan_tenant <> NEW.tenant_id THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al tenant de la evolucion.';
+  END IF;
+
+  IF v_plan_patient <> NEW.patient_id THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al paciente indicado.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_check_clinical_evolutions_coherence ON public.clinical_evolutions;
+CREATE TRIGGER trg_check_clinical_evolutions_coherence
+  BEFORE INSERT OR UPDATE ON public.clinical_evolutions
+  FOR EACH ROW
+  EXECUTE FUNCTION public.check_clinical_evolutions_coherence();
+
+-- Políticas RLS estrictas con verificación relacional de tenant, plan y paciente
 CREATE POLICY "Users can view clinical_evolutions for their tenant" 
   ON public.clinical_evolutions FOR SELECT 
   USING (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
 
 CREATE POLICY "Users can insert clinical_evolutions for their tenant" 
   ON public.clinical_evolutions FOR INSERT 
-  WITH CHECK (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
+  WITH CHECK (
+    tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid())
+    AND EXISTS (
+      SELECT 1 FROM public.treatment_plans tp 
+      WHERE tp.id = plan_id 
+        AND tp.tenant_id = clinical_evolutions.tenant_id 
+        AND tp.patient_id = clinical_evolutions.patient_id
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.patients p 
+      WHERE p.id = patient_id 
+        AND p.tenant_id = clinical_evolutions.tenant_id
+    )
+  );
 
 CREATE POLICY "Users can update clinical_evolutions for their tenant" 
   ON public.clinical_evolutions FOR UPDATE 
   USING (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()))
-  WITH CHECK (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
+  WITH CHECK (
+    tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid())
+    AND EXISTS (
+      SELECT 1 FROM public.treatment_plans tp 
+      WHERE tp.id = plan_id 
+        AND tp.tenant_id = clinical_evolutions.tenant_id 
+        AND tp.patient_id = clinical_evolutions.patient_id
+    )
+    AND EXISTS (
+      SELECT 1 FROM public.patients p 
+      WHERE p.id = patient_id 
+        AND p.tenant_id = clinical_evolutions.tenant_id
+    )
+  );
 
 CREATE POLICY "Users can delete clinical_evolutions for their tenant" 
   ON public.clinical_evolutions FOR DELETE 
@@ -51,10 +130,12 @@ CREATE INDEX IF NOT EXISTS idx_clinical_evolutions_date ON public.clinical_evolu
 -- 2. Procedimiento Almacenado Atómico (RPC): evolve_treatment_items_atomic
 -- Garantiza la atomicidad de:
 -- a) Verificación estricta de pertenencia (tenant, plan, paciente)
--- b) Validación de estado 'pending' de todos los ítems solicitados
--- c) Transición a 'completed' con completed_at y completed_by (UUID del odontólogo)
--- d) Inserción del registro clínico en clinical_evolutions
--- e) Recálculo y persistencia de totales financieros y progreso en treatment_plans
+-- b) Validación de identidad autenticada (auth.uid = p_doctor_id, sin suplantación)
+-- c) Bloqueo de filas reales de prestaciones (sin agregados FOR UPDATE ilegales)
+-- d) Validación de estado 'pending' de todos los ítems solicitados
+-- e) Transición a 'completed' con completed_at y completed_by (UUID del odontólogo)
+-- f) Inserción del registro clínico en clinical_evolutions
+-- g) Recálculo y persistencia de totales financieros y progreso en treatment_plans
 CREATE OR REPLACE FUNCTION public.evolve_treatment_items_atomic(
   p_plan_id UUID,
   p_item_ids UUID[],
@@ -69,6 +150,7 @@ CREATE OR REPLACE FUNCTION public.evolve_treatment_items_atomic(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY INVOKER
+SET search_path = public, auth, pg_catalog
 AS $$
 DECLARE
   v_tenant_id UUID;
@@ -93,7 +175,7 @@ BEGIN
     RAISE EXCEPTION 'Debe seleccionar al menos una prestacion para evolucionar.';
   END IF;
 
-  IF p_notes IS NULL OR trim(p_notes) = '' THEN
+  IF p_notes IS NULL OR pg_catalog.trim(p_notes) = '' THEN
     RAISE EXCEPTION 'La nota clinica es obligatoria.';
   END IF;
 
@@ -101,15 +183,18 @@ BEGIN
     RAISE EXCEPTION 'El identificador UUID del odontologo es requerido.';
   END IF;
 
-  IF p_doctor_name IS NULL OR trim(p_doctor_name) = '' THEN
+  IF p_doctor_name IS NULL OR pg_catalog.trim(p_doctor_name) = '' THEN
     RAISE EXCEPTION 'El nombre del odontologo es requerido.';
   END IF;
 
-  -- 2. Resolver usuario llamador
+  -- 2. Resolver usuario llamador y prohibir terminantemente suplantación de identidad
   v_caller_uid := auth.uid();
   IF v_caller_uid IS NULL THEN
-    -- Fallback si se ejecuta en contexto sin sesión activa directa
-    v_caller_uid := p_doctor_id;
+    RAISE EXCEPTION 'Usuario no autenticado.';
+  END IF;
+
+  IF p_doctor_id <> v_caller_uid THEN
+    RAISE EXCEPTION 'El identificador del odontologo debe coincidir con el usuario autenticado.';
   END IF;
 
   -- 3. Bloquear y verificar el plan de tratamiento
@@ -127,7 +212,15 @@ BEGIN
     RAISE EXCEPTION 'No se pueden evolucionar prestaciones de un plan cancelado.';
   END IF;
 
-  -- Verificar membresía del tenant
+  -- Coherencia relacional: validar que el paciente del plan pertenezca al mismo tenant
+  IF NOT EXISTS (
+    SELECT 1 FROM public.patients p
+    WHERE p.id = v_patient_id AND p.tenant_id = v_tenant_id
+  ) THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El paciente del plan no pertenece al tenant del plan.';
+  END IF;
+
+  -- Verificar membresía del tenant para el llamador
   IF NOT EXISTS (
     SELECT 1 FROM public.tenant_members tm
     WHERE tm.tenant_id = v_tenant_id AND tm.user_id = v_caller_uid
@@ -135,15 +228,21 @@ BEGIN
     RAISE EXCEPTION 'No autorizado para operar en el tenant de este plan.';
   END IF;
 
-  -- 4. Bloquear y validar ítems del plan
+  -- 4. Bloquear filas individuales reales de las prestaciones para serializar la concurrencia
+  -- IMPORTANTE: No usar FOR UPDATE en agregados (SELECT COUNT(*) ... FOR UPDATE es ilegal en PostgreSQL)
+  PERFORM 1
+  FROM public.treatment_plan_items tpi
+  WHERE tpi.id = ANY(p_item_ids)
+  FOR UPDATE;
+
+  -- Contar ítems bloqueados que pertenecen estrictamente a este plan y tenant en estado 'pending'
   SELECT COUNT(*)
   INTO v_item_count
   FROM public.treatment_plan_items tpi
   WHERE tpi.plan_id = p_plan_id
     AND tpi.tenant_id = v_tenant_id
     AND tpi.id = ANY(p_item_ids)
-    AND tpi.status = 'pending'
-  FOR UPDATE;
+    AND tpi.status = 'pending';
 
   IF v_item_count <> array_length(p_item_ids, 1) THEN
     IF EXISTS (
@@ -165,9 +264,9 @@ BEGIN
   UPDATE public.treatment_plan_items
   SET
     status = 'completed',
-    completed_at = NOW(),
+    completed_at = pg_catalog.now(),
     completed_by = p_doctor_id,
-    updated_at = NOW()
+    updated_at = pg_catalog.now()
   WHERE plan_id = p_plan_id
     AND id = ANY(p_item_ids);
 
@@ -194,16 +293,16 @@ BEGIN
     v_tenant_id,
     p_plan_id,
     v_patient_id,
-    to_jsonb(p_item_ids),
+    pg_catalog.to_jsonb(p_item_ids),
     COALESCE(p_date, CURRENT_DATE),
     p_doctor_id,
-    trim(p_doctor_name),
-    trim(p_notes),
-    trim(p_complications),
-    trim(p_materials),
-    trim(p_signature),
-    NOW(),
-    NOW()
+    pg_catalog.trim(p_doctor_name),
+    pg_catalog.trim(p_notes),
+    pg_catalog.trim(p_complications),
+    pg_catalog.trim(p_materials),
+    pg_catalog.trim(p_signature),
+    pg_catalog.now(),
+    pg_catalog.now()
   );
 
   -- 7. Recalcular métricas financieras y progreso del plan
@@ -234,7 +333,7 @@ BEGIN
     total_completed = v_total_completed,
     progress_percent = v_progress_percent,
     status = v_new_plan_status,
-    updated_at = NOW()
+    updated_at = pg_catalog.now()
   WHERE id = p_plan_id;
 
   -- 8. Construir respuesta atómica consolidada
@@ -245,17 +344,17 @@ BEGIN
       'tenant_id', v_tenant_id,
       'plan_id', p_plan_id,
       'patient_id', v_patient_id,
-      'item_ids', to_jsonb(p_item_ids),
+      'item_ids', pg_catalog.to_jsonb(p_item_ids),
       'date', COALESCE(p_date, CURRENT_DATE),
       'doctor_id', p_doctor_id,
-      'doctor_name', trim(p_doctor_name),
-      'notes', trim(p_notes),
-      'complications', trim(p_complications),
-      'materials', trim(p_materials),
-      'signature', trim(p_signature),
-      'created_at', NOW()
+      'doctor_name', pg_catalog.trim(p_doctor_name),
+      'notes', pg_catalog.trim(p_notes),
+      'complications', pg_catalog.trim(p_complications),
+      'materials', pg_catalog.trim(p_materials),
+      'signature', pg_catalog.trim(p_signature),
+      'created_at', pg_catalog.now()
     ),
-    'updated_item_ids', to_jsonb(p_item_ids),
+    'updated_item_ids', pg_catalog.to_jsonb(p_item_ids),
     'plan_financials', jsonb_build_object(
       'total_completed', v_total_completed,
       'progress_percent', v_progress_percent,
@@ -267,5 +366,7 @@ BEGIN
 END;
 $$;
 
--- Permitir ejecución a usuarios autenticados
-GRANT EXECUTE ON FUNCTION public.evolve_treatment_items_atomic TO authenticated;
+-- Restricción de permisos: Revocar acceso público y anónimo, restringir a usuarios autenticados
+REVOKE ALL ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) FROM anon;
+GRANT EXECUTE ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) TO authenticated;
