@@ -99,27 +99,27 @@ export function EvolveItemModal({
           materials: materials.trim() || undefined,
           doctor: { id: effectiveDoctorId, name: doctorName.trim() },
         })
-      }
+      } else {
+        // Invocar Server Action
+        const result = await evolveTreatmentItems({
+          planId,
+          patientId,
+          itemIds,
+          notes: notes.trim(),
+          doctor: { id: effectiveDoctorId, name: doctorName.trim() },
+          date,
+          complications: complications.trim() || null,
+          materials: materials.trim() || null,
+          slug,
+        })
 
-      // Invocar Server Action
-      const result = await evolveTreatmentItems({
-        planId,
-        patientId,
-        itemIds,
-        notes: notes.trim(),
-        doctor: { id: effectiveDoctorId, name: doctorName.trim() },
-        date,
-        complications: complications.trim() || null,
-        materials: materials.trim() || null,
-        slug,
-      })
+        if (!result.success) {
+          throw new Error(result.error)
+        }
 
-      if (!result.success) {
-        throw new Error(result.error)
-      }
-
-      if (onSuccess && result.evolution) {
-        onSuccess(result.evolution)
+        if (onSuccess && result.evolution) {
+          onSuccess(result.evolution)
+        }
       }
 
       handleClose()

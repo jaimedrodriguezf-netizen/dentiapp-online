@@ -3,6 +3,7 @@ import React from 'react'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import {
   validateEvolutionInput,
+  validateEvolutionBatchItems,
   createClinicalEvolutionObject,
   applyEvolutionToItems,
   updateToothStatesFromEvolvedItems,
@@ -19,6 +20,7 @@ const mockSelect = vi.fn()
 const mockEq = vi.fn()
 const mockIn = vi.fn()
 const mockSingle = vi.fn()
+const mockRpc = vi.fn()
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
@@ -28,6 +30,7 @@ vi.mock('@/lib/supabase/server', () => ({
         error: null,
       })),
     },
+    rpc: mockRpc,
     from: vi.fn((table: string) => {
       if (table === 'tenant_members') {
         return {
@@ -143,6 +146,73 @@ describe('Clinical Evolution Domain Logic (Spec S4)', () => {
       })
       expect(result.isValid).toBe(true)
       expect(Object.keys(result.errors).length).toBe(0)
+    })
+  })
+
+  describe('validateEvolutionBatchItems (Atomic State Check)', () => {
+    const sampleItems: TreatmentPlanItem[] = [
+      {
+        id: 'item_pending_1',
+        plan_id: 'plan_1',
+        procedure_id: 'proc_1',
+        procedure_name: 'Resina',
+        category: 'operatoria',
+        price: 50,
+        discount_percent: 0,
+        discount_amount: 0,
+        final_price: 50,
+        status: 'pending',
+        area_type: 'tooth',
+      },
+      {
+        id: 'item_completed_1',
+        plan_id: 'plan_1',
+        procedure_id: 'proc_2',
+        procedure_name: 'Profilaxis',
+        category: 'prevencion',
+        price: 30,
+        discount_percent: 0,
+        discount_amount: 0,
+        final_price: 30,
+        status: 'completed',
+        area_type: 'general',
+      },
+      {
+        id: 'item_foreign_1',
+        plan_id: 'other_plan_999',
+        procedure_id: 'proc_3',
+        procedure_name: 'Extracción',
+        category: 'cirugia',
+        price: 80,
+        discount_percent: 0,
+        discount_amount: 0,
+        final_price: 80,
+        status: 'pending',
+        area_type: 'tooth',
+      },
+    ]
+
+    it('pasa cuando todos los ítems seleccionados son pendientes y pertenecen al plan', () => {
+      const check = validateEvolutionBatchItems(sampleItems, ['item_pending_1'], 'plan_1')
+      expect(check.isValid).toBe(true)
+    })
+
+    it('rechaza si algún ítem ya fue completado previamente', () => {
+      const check = validateEvolutionBatchItems(sampleItems, ['item_pending_1', 'item_completed_1'], 'plan_1')
+      expect(check.isValid).toBe(false)
+      expect(check.error).toContain('ya fue completada previamente')
+    })
+
+    it('rechaza si un ítem pertenece a otro plan de tratamiento', () => {
+      const check = validateEvolutionBatchItems(sampleItems, ['item_foreign_1'], 'plan_1')
+      expect(check.isValid).toBe(false)
+      expect(check.error).toContain('pertenece a otro plan')
+    })
+
+    it('rechaza si un ítem no existe en el conjunto del plan', () => {
+      const check = validateEvolutionBatchItems(sampleItems, ['item_inexistente'], 'plan_1')
+      expect(check.isValid).toBe(false)
+      expect(check.error).toContain('no fue encontrada en el plan')
     })
   })
 
@@ -273,16 +343,108 @@ describe('Clinical Evolution Domain Logic (Spec S4)', () => {
   })
 })
 
-describe('Server Action: evolveTreatmentItems', () => {
+describe('Server Action: evolveTreatmentItems (Atomic Database RPC)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('actualiza los ítems y registra la evolución en Supabase con éxito', async () => {
-    mockUpdate.mockReturnValue({
-      in: mockIn.mockReturnValue({
-        eq: mockEq.mockResolvedValue({ error: null }),
-      }),
+  it('RED check: invokes evolve_treatment_items_atomic with authenticated doctor UUID and atomic payload', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        success: true,
+        evolution: {
+          id: 'b0000000-0000-0000-0000-000000000001',
+          tenant_id: 'c0000000-0000-0000-0000-000000000001',
+          plan_id: 'd0000000-0000-0000-0000-000000000001',
+          patient_id: 'e0000000-0000-0000-0000-000000000001',
+          item_ids: ['f0000000-0000-0000-0000-000000000001'],
+          date: '2025-05-10',
+          doctor_id: 'a0000000-0000-0000-0000-000000000001',
+          doctor_name: 'Dra. Ana López',
+          notes: 'Restauración Oclusal terminada sin novedades',
+          complications: null,
+          materials: 'Composite Z250',
+          signature: null,
+        },
+        updated_item_ids: ['f0000000-0000-0000-0000-000000000001'],
+        plan_financials: {
+          total_completed: 60,
+          progress_percent: 100,
+          status: 'completed',
+        },
+      },
+      error: null,
+    })
+
+    const result = await evolveTreatmentItems({
+      planId: 'd0000000-0000-0000-0000-000000000001',
+      itemIds: ['f0000000-0000-0000-0000-000000000001'],
+      notes: 'Restauración Oclusal terminada sin novedades',
+      doctor: 'Dra. Ana López', // Only name provided; doctorId must be resolved from auth.user.id
+      date: '2025-05-10',
+      materials: 'Composite Z250',
+    })
+
+    expect(result.success).toBe(true)
+    expect(mockRpc).toHaveBeenCalledWith('evolve_treatment_items_atomic', {
+      p_plan_id: 'd0000000-0000-0000-0000-000000000001',
+      p_item_ids: ['f0000000-0000-0000-0000-000000000001'],
+      p_notes: 'Restauración Oclusal terminada sin novedades',
+      p_doctor_id: 'a0000000-0000-0000-0000-000000000001', // MUST be authenticated user UUID
+      p_doctor_name: 'Dra. Ana López',
+      p_date: '2025-05-10',
+      p_complications: null,
+      p_materials: 'Composite Z250',
+      p_signature: null,
+    })
+  })
+
+  it('RED check: handles RPC error and rejects without partial writes when items are stale or foreign', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Uno o mas items ya fueron completados o se encuentran cancelados.' },
+    })
+
+    const result = await evolveTreatmentItems({
+      planId: 'd0000000-0000-0000-0000-000000000001',
+      itemIds: ['f0000000-0000-0000-0000-000000000001'],
+      notes: 'Intento de re-evolución',
+      doctor: { id: 'a0000000-0000-0000-0000-000000000001', name: 'Dr. House' },
+    })
+
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('Uno o mas items ya fueron completados')
+    }
+  })
+
+  it('actualiza los ítems y registra la evolución en Supabase mediante el RPC atómico con éxito', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        success: true,
+        evolution: {
+          id: 'evo_generated_1',
+          tenant_id: 'c0000000-0000-0000-0000-000000000001',
+          plan_id: 'plan_1',
+          patient_id: 'patient_456',
+          item_ids: ['item_1'],
+          date: '2025-05-10',
+          doctor_id: 'a0000000-0000-0000-0000-000000000001',
+          doctor_name: 'Dra. Ana López',
+          notes: 'Restauración Oclusal terminada sin novedades',
+          complications: null,
+          materials: 'Composite Z250',
+          signature: null,
+          created_at: new Date().toISOString(),
+        },
+        updated_item_ids: ['item_1'],
+        plan_financials: {
+          total_completed: 50,
+          progress_percent: 50,
+          status: 'in_progress',
+        },
+      },
+      error: null,
     })
 
     const result = await evolveTreatmentItems({
@@ -299,17 +461,20 @@ describe('Server Action: evolveTreatmentItems', () => {
     if (result.success) {
       expect(result.evolution.doctor_name).toBe('Dra. Ana López')
       expect(result.updatedItemIds).toEqual(['item_1'])
+      expect(result.planFinancials?.total_completed).toBe(50)
     }
 
-    expect(mockUpdate).toHaveBeenCalled()
-    expect(mockInsert).toHaveBeenCalled()
+    expect(mockRpc).toHaveBeenCalledWith('evolve_treatment_items_atomic', expect.objectContaining({
+      p_plan_id: 'plan_1',
+      p_item_ids: ['item_1'],
+      p_doctor_id: 'a0000000-0000-0000-0000-000000000001',
+    }))
   })
 
-  it('retorna error cuando falla la actualización de treatment_plan_items', async () => {
-    mockUpdate.mockReturnValueOnce({
-      in: vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ error: new Error('Database connection lost') }),
-      }),
+  it('retorna error cuando el RPC atómico falla (error de conexión o rollback)', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: new Error('Database connection lost'),
     })
 
     const result = await evolveTreatmentItems({
@@ -323,7 +488,7 @@ describe('Server Action: evolveTreatmentItems', () => {
 
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error).toContain('Error al marcar items como completados')
+      expect(result.error).toContain('Database connection lost')
     }
   })
 

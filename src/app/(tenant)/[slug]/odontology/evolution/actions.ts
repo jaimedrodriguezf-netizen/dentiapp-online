@@ -2,12 +2,11 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { SupabaseClient } from '@supabase/supabase-js'
 import { ClinicalEvolution } from '@/types/treatment'
-import { createClinicalEvolutionObject, validateEvolutionInput } from '@/components/odontology/evolution/evolutionLogic'
+import { validateEvolutionInput } from '@/components/odontology/evolution/evolutionLogic'
 
 export interface DoctorInput {
-  id: string
+  id?: string
   name: string
 }
 
@@ -27,39 +26,28 @@ export interface EvolveTreatmentItemsOptions {
   tenantId?: string
 }
 
-export type EvolveTreatmentItemsResult =
-  | { success: true; evolution: ClinicalEvolution; updatedItemIds: string[] }
-  | { success: false; error: string }
-
-// Obtiene o valida el tenant_id actual del usuario
-async function resolveTenantId(supabase: SupabaseClient, providedTenantId?: string): Promise<string> {
-  if (providedTenantId) return providedTenantId
-
-  const { data: userData } = await supabase.auth.getUser()
-  const user = userData?.user
-
-  if (user) {
-    const { data: membership } = await supabase
-      .from('tenant_members')
-      .select('tenant_id')
-      .eq('user_id', user.id)
-      .single()
-
-    if (membership?.tenant_id) {
-      return membership.tenant_id
-    }
-  }
-
-  throw new Error('No se pudo determinar el tenant activo para la operación clínica.')
+export interface PlanFinancialsResult {
+  total_completed: number
+  progress_percent: number
+  status: string
 }
 
+export type EvolveTreatmentItemsResult =
+  | {
+      success: true
+      evolution: ClinicalEvolution
+      updatedItemIds: string[]
+      planFinancials?: PlanFinancialsResult
+    }
+  | { success: false; error: string }
+
 /**
- * Server Action: Marca los ítems de un plan de tratamiento como 'completed' con completed_at
- * y registra la evolución clínica en la base de datos.
+ * Server Action: Marca los ítems de un plan como 'completed' con completed_at y completed_by (UUID),
+ * inserta la evolución clínica y recalcula los totales financieros del plan de forma ATÓMICA
+ * mediante el procedimiento almacenado en PostgreSQL 'evolve_treatment_items_atomic'.
  *
- * Admite tanto llamada por objeto como por argumentos posicionales:
- * evolveTreatmentItems({ planId, itemIds, notes, doctor, ... })
- * evolveTreatmentItems(planId, itemIds, notes, doctor, options)
+ * Rechaza ítems que no pertenezcan al plan, no pertenezcan al tenant o ya estén completados/cancelados,
+ * garantizando cero estados huérfanos o inconsistencias por fallos parciales.
  */
 export async function evolveTreatmentItems(
   arg1: string | EvolveTreatmentItemsOptions,
@@ -78,7 +66,7 @@ export async function evolveTreatmentItems(
         planId: arg1,
         itemIds: arg2 || [],
         notes: arg3 || '',
-        doctor: arg4 || { id: '', name: '' },
+        doctor: arg4 || { name: 'Dr. Tratante' },
         ...arg5,
       }
     }
@@ -93,69 +81,41 @@ export async function evolveTreatmentItems(
       materials,
       signature,
       slug,
-      tenantId: explicitTenantId,
     } = options
-
-    let doctorId = options.doctorId || ''
-    let doctorName = options.doctorName || ''
-
-    if (typeof doctor === 'object' && doctor !== null) {
-      doctorId = doctor.id || doctorId
-      doctorName = doctor.name || doctorName
-    } else if (typeof doctor === 'string') {
-      doctorName = doctor
-    }
-
-    let patientId = options.patientId || ''
 
     // Inicializar cliente Supabase
     const supabase = await createClient()
 
-    // Validar y resolver doctorId como UUID válido requerido por Postgres
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-    if (!doctorId || !UUID_REGEX.test(doctorId)) {
-      const { data: authData } = await supabase.auth.getUser()
-      if (authData?.user?.id && UUID_REGEX.test(authData.user.id)) {
-        doctorId = authData.user.id
-      }
+    // 1. Resolver usuario autenticado en el servidor para obtener su UUID inmutable
+    const { data: authData, error: authError } = await supabase.auth.getUser()
+    const user = authData?.user
+
+    if (authError || !user) {
+      return { success: false, error: 'Usuario no autenticado. Debe iniciar sesión para registrar evoluciones.' }
     }
 
-    // Si patientId o tenantId no vinieron, intentar resolverlos del plan
-    let tenantId = explicitTenantId
-    if (!tenantId || !patientId) {
-      try {
-        const { data: planData } = await supabase
-          .from('treatment_plans')
-          .select('id, tenant_id, patient_id')
-          .eq('id', planId)
-          .single()
+    const authenticatedDoctorId = user.id
 
-        if (planData) {
-          if (!tenantId && planData.tenant_id) tenantId = planData.tenant_id
-          if (!patientId && planData.patient_id) patientId = planData.patient_id
-        }
-      } catch {
-        // En caso de que la tabla aún no esté disponible o plan mock
-      }
+    // 2. Resolver nombre del profesional
+    let resolvedDoctorName = ''
+    if (typeof doctor === 'object' && doctor !== null && doctor.name) {
+      resolvedDoctorName = doctor.name.trim()
+    } else if (typeof doctor === 'string' && doctor.trim() !== '') {
+      resolvedDoctorName = doctor.trim()
+    } else if (options.doctorName && options.doctorName.trim() !== '') {
+      resolvedDoctorName = options.doctorName.trim()
+    } else {
+      resolvedDoctorName = (user.user_metadata?.full_name as string) || 'Dr. Tratante'
     }
 
-    if (!tenantId) {
-      tenantId = await resolveTenantId(supabase, explicitTenantId)
-    }
-
-    if (!patientId) {
-      // Fallback seguro si no se pudo resolver desde el plan
-      patientId = 'patient_unspecified'
-    }
-
-    // Validar parámetros
+    // 3. Validaciones básicas de entrada
     const validation = validateEvolutionInput({
       planId,
-      patientId,
+      patientId: 'server-resolved', // El RPC resuelve patient_id directamente desde treatment_plans
       itemIds,
       notes,
-      doctorId,
-      doctorName,
+      doctorId: authenticatedDoctorId,
+      doctorName: resolvedDoctorName,
       date,
     })
 
@@ -164,69 +124,29 @@ export async function evolveTreatmentItems(
       return { success: false, error: errorMsg }
     }
 
-    const currentDate = date || new Date().toISOString().split('T')[0]
-    const completedAt = new Date().toISOString()
-
-    // 1. Marcar los ítems como 'completed' con completed_at y completed_by
-    const { error: itemsUpdateError } = await supabase
-      .from('treatment_plan_items')
-      .update({
-        status: 'completed',
-        completed_at: completedAt,
-        completed_by: doctorName,
-        updated_at: completedAt,
-      })
-      .in('id', itemIds)
-      .eq('plan_id', planId)
-
-    if (itemsUpdateError) {
-      console.error('Error al actualizar items del plan:', itemsUpdateError)
-      return {
-        success: false,
-        error: `Error al marcar items como completados: ${itemsUpdateError.message}`,
-      }
-    }
-
-    // 2. Construir e insertar el registro de evolución clínica
-    const evolutionObj = createClinicalEvolutionObject({
-      tenantId,
-      planId,
-      patientId,
-      itemIds,
-      date: currentDate,
-      doctorId,
-      doctorName,
-      notes,
-      complications,
-      materials,
-      signature,
+    // 4. Invocar procedimiento almacenado atómico en PostgreSQL
+    const { data: rpcData, error: rpcError } = await supabase.rpc('evolve_treatment_items_atomic', {
+      p_plan_id: planId,
+      p_item_ids: itemIds,
+      p_notes: notes.trim(),
+      p_doctor_id: authenticatedDoctorId,
+      p_doctor_name: resolvedDoctorName,
+      p_date: date || null,
+      p_complications: complications?.trim() || null,
+      p_materials: materials?.trim() || null,
+      p_signature: signature?.trim() || null,
     })
 
-    const { data: insertedEvolution, error: evolutionInsertError } = await supabase
-      .from('clinical_evolutions')
-      .insert({
-        id: evolutionObj.id,
-        tenant_id: evolutionObj.tenant_id,
-        plan_id: evolutionObj.plan_id,
-        patient_id: evolutionObj.patient_id,
-        item_ids: evolutionObj.item_ids,
-        date: evolutionObj.date,
-        doctor_id: evolutionObj.doctor_id,
-        doctor_name: evolutionObj.doctor_name,
-        notes: evolutionObj.notes,
-        complications: evolutionObj.complications,
-        materials: evolutionObj.materials,
-        signature: evolutionObj.signature,
-      })
-      .select()
-      .single()
-
-    if (evolutionInsertError) {
-      console.error('Error al insertar evolución clínica:', evolutionInsertError)
-      return { success: false, error: `Error en base de datos: ${evolutionInsertError.message}` }
+    if (rpcError) {
+      console.error('Error en RPC evolve_treatment_items_atomic:', rpcError.message)
+      return { success: false, error: rpcError.message }
     }
 
-    // 3. Revalidar cache en Next.js si se especificó el slug de la clínica
+    if (!rpcData || !rpcData.success) {
+      return { success: false, error: 'La transacción de evolución no pudo completarse.' }
+    }
+
+    // 5. Revalidar rutas en caché de Next.js si se proporciona el slug
     if (slug) {
       revalidatePath(`/${slug}/odontology`)
       revalidatePath(`/${slug}/odontology/treatment-plans`)
@@ -234,8 +154,9 @@ export async function evolveTreatmentItems(
 
     return {
       success: true,
-      evolution: insertedEvolution || evolutionObj,
-      updatedItemIds: itemIds,
+      evolution: rpcData.evolution as ClinicalEvolution,
+      updatedItemIds: rpcData.updated_item_ids as string[],
+      planFinancials: rpcData.plan_financials as PlanFinancialsResult,
     }
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : 'Error inesperado al evolucionar prestaciones'
@@ -248,13 +169,9 @@ export async function evolveTreatmentItems(
  * Obtiene el historial de evoluciones clínicas de un plan de tratamiento específico.
  */
 export async function getPlanEvolutions(
-  planId: string,
-  slug?: string
+  planId: string
 ): Promise<{ success: boolean; data: ClinicalEvolution[]; error?: string }> {
   try {
-    if (slug) {
-      revalidatePath(`/${slug}/odontology`)
-    }
     const supabase = await createClient()
 
     const { data, error } = await supabase

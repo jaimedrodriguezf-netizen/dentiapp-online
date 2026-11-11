@@ -104,12 +104,51 @@ export function createClinicalEvolutionObject(params: CreateEvolutionParams): Cl
 }
 
 /**
+ * Valida de forma estricta que los ítems seleccionados para evolucionar existan en el plan,
+ * pertenezcan al mismo y se encuentren en estado 'pending'.
+ * Rechaza la operación si algún ítem ya fue completado, cancelado o no pertenece al plan.
+ */
+export function validateEvolutionBatchItems(
+  items: TreatmentPlanItem[],
+  targetItemIds: string[],
+  planId?: string
+): { isValid: boolean; error?: string } {
+  if (!targetItemIds || targetItemIds.length === 0) {
+    return { isValid: false, error: 'Debe seleccionar al menos una prestación para evolucionar.' }
+  }
+
+  const itemsMap = new Map<string, TreatmentPlanItem>()
+  items.forEach((item) => itemsMap.set(item.id, item))
+
+  for (const itemId of targetItemIds) {
+    const item = itemsMap.get(itemId)
+    if (!item) {
+      return { isValid: false, error: `La prestación con id ${itemId} no fue encontrada en el plan.` }
+    }
+
+    if (planId && item.plan_id && item.plan_id !== planId) {
+      return { isValid: false, error: `La prestación con id ${itemId} pertenece a otro plan de tratamiento.` }
+    }
+
+    if (item.status === 'completed') {
+      return { isValid: false, error: `La prestación '${item.procedure_name}' ya fue completada previamente.` }
+    }
+
+    if (item.status === 'cancelled') {
+      return { isValid: false, error: `La prestación '${item.procedure_name}' se encuentra cancelada.` }
+    }
+  }
+
+  return { isValid: true }
+}
+
+/**
  * Actualiza el estado de los ítems de un plan marcando los evolucionados como 'completed'.
  */
 export function applyEvolutionToItems(
   items: TreatmentPlanItem[],
   evolvedItemIds: string[],
-  doctorName: string,
+  doctorIdentifier: string, // UUID o nombre del profesional
   completedDate?: string
 ): TreatmentPlanItem[] {
   const targetDate = completedDate || new Date().toISOString()
@@ -121,7 +160,7 @@ export function applyEvolutionToItems(
         ...item,
         status: 'completed',
         completed_at: targetDate,
-        completed_by: doctorName,
+        completed_by: doctorIdentifier,
         updated_at: targetDate,
       }
     }
