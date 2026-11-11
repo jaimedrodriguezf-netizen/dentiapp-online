@@ -96,7 +96,14 @@ export async function evolveTreatmentItems(
 
     const authenticatedDoctorId = user.id
 
-    // 2. Resolver nombre del profesional
+    // 2. Control estricto anti-suplantación: el doctorId provisto debe coincidir con el usuario autenticado
+    const suppliedDoctorId =
+      typeof doctor === 'object' && doctor !== null && doctor.id ? doctor.id : options.doctorId
+    if (suppliedDoctorId && suppliedDoctorId !== authenticatedDoctorId) {
+      return { success: false, error: 'El identificador del odontólogo debe coincidir con el usuario autenticado.' }
+    }
+
+    // 3. Resolver nombre del profesional
     let resolvedDoctorName = ''
     if (typeof doctor === 'object' && doctor !== null && doctor.name) {
       resolvedDoctorName = doctor.name.trim()
@@ -108,7 +115,7 @@ export async function evolveTreatmentItems(
       resolvedDoctorName = (user.user_metadata?.full_name as string) || 'Dr. Tratante'
     }
 
-    // 3. Validaciones básicas de entrada
+    // 4. Validaciones básicas de entrada
     const validation = validateEvolutionInput({
       planId,
       patientId: 'server-resolved', // El RPC resuelve patient_id directamente desde treatment_plans
@@ -124,7 +131,7 @@ export async function evolveTreatmentItems(
       return { success: false, error: errorMsg }
     }
 
-    // 4. Invocar procedimiento almacenado atómico en PostgreSQL
+    // 5. Invocar procedimiento almacenado atómico en PostgreSQL
     const { data: rpcData, error: rpcError } = await supabase.rpc('evolve_treatment_items_atomic', {
       p_plan_id: planId,
       p_item_ids: itemIds,
@@ -146,7 +153,7 @@ export async function evolveTreatmentItems(
       return { success: false, error: 'La transacción de evolución no pudo completarse.' }
     }
 
-    // 5. Revalidar rutas en caché de Next.js si se proporciona el slug
+    // 6. Revalidar rutas en caché de Next.js si se proporciona el slug
     if (slug) {
       revalidatePath(`/${slug}/odontology`)
       revalidatePath(`/${slug}/odontology/treatment-plans`)

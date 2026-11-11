@@ -21,14 +21,15 @@ const mockEq = vi.fn()
 const mockIn = vi.fn()
 const mockSingle = vi.fn()
 const mockRpc = vi.fn()
+const mockGetUser = vi.fn(async () => ({
+  data: { user: { id: 'a0000000-0000-0000-0000-000000000001', email: 'dentist@clinic.com' } },
+  error: null,
+}))
 
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
     auth: {
-      getUser: vi.fn(async () => ({
-        data: { user: { id: 'a0000000-0000-0000-0000-000000000001', email: 'dentist@clinic.com' } },
-        error: null,
-      })),
+      getUser: mockGetUser,
     },
     rpc: mockRpc,
     from: vi.fn((table: string) => {
@@ -348,6 +349,20 @@ describe('Server Action: evolveTreatmentItems (Atomic Database RPC)', () => {
     vi.clearAllMocks()
   })
 
+  it('RED check: rejects impersonation when caller supplies doctorId different from authenticated user', async () => {
+    const result = await evolveTreatmentItems({
+      planId: 'd0000000-0000-0000-0000-000000000001',
+      itemIds: ['f0000000-0000-0000-0000-000000000001'],
+      notes: 'Intento de suplantar otro odontólogo',
+      doctor: { id: '99999999-9999-9999-9999-999999999999', name: 'Dr. Impostor' },
+    })
+
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('El identificador del odontólogo debe coincidir con el usuario autenticado')
+    }
+  })
+
   it('RED check: invokes evolve_treatment_items_atomic with authenticated doctor UUID and atomic payload', async () => {
     mockRpc.mockResolvedValueOnce({
       data: {
@@ -415,6 +430,25 @@ describe('Server Action: evolveTreatmentItems (Atomic Database RPC)', () => {
     expect(result.success).toBe(false)
     if (!result.success) {
       expect(result.error).toContain('Uno o mas items ya fueron completados')
+    }
+  })
+
+  it('rechaza la operación si el usuario no está autenticado en el servidor', async () => {
+    mockGetUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: new Error('JWT expired'),
+    } as unknown as { data: { user: null }; error: Error })
+
+    const result = await evolveTreatmentItems({
+      planId: 'plan_1',
+      itemIds: ['item_1'],
+      notes: 'Nota clínica sin usuario',
+      doctor: 'Dr. Desconocido',
+    })
+
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('Usuario no autenticado')
     }
   })
 
