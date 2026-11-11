@@ -22,3 +22,5 @@ L1: "hola tiene todas las herramientas para este proyecto incluye rea para anlis
 L2: Análisis de Dentalink (https://uisek.softwaredentalink.com/pacientes/6837/tratamiento/10244): extracción de arquitectura de Odontograma (FDI, caras V/M/D/O/P/L, sextantes), catálogo de prestaciones, presupuestos con saldo/avance y evoluciones.
 L3: Decisión de arquitectura del usuario: no dividir horizontalmente por backend/frontend, sino dividir verticalmente por 4 módulos funcionales asignados a agentes en Herdr.
 L4: T5 completada - Implementado flujo de evolución clínica (migración 016, Server Action evolveTreatmentItems, componentes EvolveItemModal y EvolutionsHistoryList, suite de 15 tests en evolution.test.ts y revisión RDD aprobada).
+L5: Aprobación humana de ciclo de corrección 1/2: "ok dale" a máximo dos ciclos por módulo con posterior integración y verificación independiente.
+
