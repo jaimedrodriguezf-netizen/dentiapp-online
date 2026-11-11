@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({
     auth: {
       getUser: vi.fn(async () => ({
-        data: { user: { id: 'user_123', email: 'dentist@clinic.com' } },
+        data: { user: { id: 'a0000000-0000-0000-0000-000000000001', email: 'dentist@clinic.com' } },
         error: null,
       })),
     },
@@ -279,12 +279,18 @@ describe('Server Action: evolveTreatmentItems', () => {
   })
 
   it('actualiza los ítems y registra la evolución en Supabase con éxito', async () => {
+    mockUpdate.mockReturnValue({
+      in: mockIn.mockReturnValue({
+        eq: mockEq.mockResolvedValue({ error: null }),
+      }),
+    })
+
     const result = await evolveTreatmentItems({
       planId: 'plan_1',
       patientId: 'patient_456',
       itemIds: ['item_1'],
       notes: 'Restauración Oclusal terminada sin novedades',
-      doctor: { id: 'doc_1', name: 'Dra. Ana López' },
+      doctor: { id: 'a0000000-0000-0000-0000-000000000001', name: 'Dra. Ana López' },
       date: '2025-05-10',
       materials: 'Composite Z250',
     })
@@ -297,6 +303,28 @@ describe('Server Action: evolveTreatmentItems', () => {
 
     expect(mockUpdate).toHaveBeenCalled()
     expect(mockInsert).toHaveBeenCalled()
+  })
+
+  it('retorna error cuando falla la actualización de treatment_plan_items', async () => {
+    mockUpdate.mockReturnValueOnce({
+      in: vi.fn().mockReturnValue({
+        eq: vi.fn().mockResolvedValue({ error: new Error('Database connection lost') }),
+      }),
+    })
+
+    const result = await evolveTreatmentItems({
+      planId: 'plan_1',
+      patientId: 'patient_456',
+      itemIds: ['item_1'],
+      notes: 'Restauración Oclusal',
+      doctor: { id: 'a0000000-0000-0000-0000-000000000001', name: 'Dra. Ana López' },
+      date: '2025-05-10',
+    })
+
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error).toContain('Error al marcar items como completados')
+    }
   })
 
   it('retorna error si los datos de entrada son inválidos', async () => {

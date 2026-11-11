@@ -104,13 +104,21 @@ export async function evolveTreatmentItems(
       doctorName = doctor.name || doctorName
     } else if (typeof doctor === 'string') {
       doctorName = doctor
-      doctorId = doctorId || 'doc_unknown'
     }
 
     let patientId = options.patientId || ''
 
     // Inicializar cliente Supabase
     const supabase = await createClient()
+
+    // Validar y resolver doctorId como UUID válido requerido por Postgres
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    if (!doctorId || !UUID_REGEX.test(doctorId)) {
+      const { data: authData } = await supabase.auth.getUser()
+      if (authData?.user?.id && UUID_REGEX.test(authData.user.id)) {
+        doctorId = authData.user.id
+      }
+    }
 
     // Si patientId o tenantId no vinieron, intentar resolverlos del plan
     let tenantId = explicitTenantId
@@ -173,8 +181,10 @@ export async function evolveTreatmentItems(
 
     if (itemsUpdateError) {
       console.error('Error al actualizar items del plan:', itemsUpdateError)
-      // Continuamos o reportamos según la severidad; si la tabla no existe en migraciones tempranas
-      // registramos el error sin bloquear completamente la inserción de evolución
+      return {
+        success: false,
+        error: `Error al marcar items como completados: ${itemsUpdateError.message}`,
+      }
     }
 
     // 2. Construir e insertar el registro de evolución clínica

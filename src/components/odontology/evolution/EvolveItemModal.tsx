@@ -42,7 +42,7 @@ export function EvolveItemModal({
 }: EvolveItemModalProps) {
   const [date, setDate] = useState<string>(() => new Date().toISOString().split('T')[0])
   const [doctorName, setDoctorName] = useState<string>(() => currentDoctor?.name || 'Dr. Tratante')
-  const [doctorId] = useState<string>(() => currentDoctor?.id || 'doc_current')
+  const [doctorId] = useState<string>(() => currentDoctor?.id || '')
   const [notes, setNotes] = useState<string>('')
   const [complications, setComplications] = useState<string>('')
   const [materials, setMaterials] = useState<string>('')
@@ -86,6 +86,7 @@ export function EvolveItemModal({
 
     try {
       const itemIds = items.map((i) => i.id)
+      const effectiveDoctorId = doctorId || currentDoctor?.id || ''
 
       if (onConfirm) {
         await onConfirm({
@@ -96,7 +97,7 @@ export function EvolveItemModal({
           notes: notes.trim(),
           complications: complications.trim() || undefined,
           materials: materials.trim() || undefined,
-          doctor: { id: doctorId || 'doc_current', name: doctorName.trim() },
+          doctor: { id: effectiveDoctorId, name: doctorName.trim() },
         })
       }
 
@@ -106,7 +107,7 @@ export function EvolveItemModal({
         patientId,
         itemIds,
         notes: notes.trim(),
-        doctor: { id: doctorId || 'doc_current', name: doctorName.trim() },
+        doctor: { id: effectiveDoctorId, name: doctorName.trim() },
         date,
         complications: complications.trim() || null,
         materials: materials.trim() || null,
