@@ -14,19 +14,28 @@ import {
   ToothSurface,
 } from '@/types/treatment'
 
-// Helper para validar membresía del usuario actual en el tenant
-async function getTenantMembership(supabase: SupabaseClient) {
+// Helper para validar membresía del usuario actual en el tenant filtrando por slug o tenant_id explícito
+async function getTenantMembership(supabase: SupabaseClient, slug?: string, tenantIdHint?: string) {
   const { data: userData } = await supabase.auth.getUser()
   const user = userData?.user
   if (!user) throw new Error('Usuario no autenticado')
 
-  const { data: membership } = await supabase
+  let query = supabase
     .from('tenant_members')
-    .select('tenant_id')
+    .select('tenant_id, tenants!inner(id, slug)')
     .eq('user_id', user.id)
-    .single()
 
-  if (!membership) throw new Error('No tenés membresía para este tenant')
+  if (slug) {
+    query = query.eq('tenants.slug', slug)
+  } else if (tenantIdHint) {
+    query = query.eq('tenant_id', tenantIdHint)
+  }
+
+  const { data: membership, error } = await query.maybeSingle()
+
+  if (error || !membership) {
+    throw new Error('No tenés membresía para este tenant o consultorio')
+  }
   return { tenantId: membership.tenant_id, userId: user.id }
 }
 
@@ -86,9 +95,20 @@ async function syncPlanFinancials(supabase: SupabaseClient, planId: string, tena
 /**
  * Obtener todos los planes de tratamiento de un paciente con sus ítems.
  */
-export async function getTreatmentPlans(patientId: string): Promise<TreatmentPlan[]> {
+export async function getTreatmentPlans(patientId: string, slug?: string): Promise<TreatmentPlan[]> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: pData } = await supabase
+      .from('patients')
+      .select('tenant_id')
+      .eq('id', patientId)
+      .maybeSingle()
+    tenantIdHint = pData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   const { data: plans, error: plansErr } = await supabase
     .from('treatment_plans')
@@ -160,7 +180,18 @@ export async function createTreatmentPlan(data: {
   doctorName?: string | null
 }): Promise<TreatmentPlan> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!data.slug) {
+    const { data: pData } = await supabase
+      .from('patients')
+      .select('tenant_id')
+      .eq('id', data.patientId)
+      .maybeSingle()
+    tenantIdHint = pData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, data.slug, tenantIdHint)
 
   if (!data.patientId) throw new Error('El paciente es obligatorio')
   if (!data.name || data.name.trim() === '') throw new Error('El nombre del plan es obligatorio')
@@ -235,7 +266,18 @@ export async function addPlanItem(
   slug?: string
 ): Promise<TreatmentPlanItem> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: planData } = await supabase
+      .from('treatment_plans')
+      .select('tenant_id')
+      .eq('id', planId)
+      .maybeSingle()
+    tenantIdHint = planData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   if (!planId) throw new Error('El ID del plan es obligatorio')
   if (!itemData.procedure_name) throw new Error('El nombre de la prestación es obligatorio')
@@ -310,7 +352,18 @@ export async function updateItemDiscount(
   slug?: string
 ): Promise<TreatmentPlanItem> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: itemData } = await supabase
+      .from('treatment_plan_items')
+      .select('tenant_id')
+      .eq('id', itemId)
+      .maybeSingle()
+    tenantIdHint = itemData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   // Obtener el item actual para saber su precio base y plan_id
   const { data: item, error: itemErr } = await supabase
@@ -386,7 +439,18 @@ export async function updateItemStatus(
   slug?: string
 ): Promise<TreatmentPlanItem> {
   const supabase = await createClient()
-  const { tenantId, userId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: itemData } = await supabase
+      .from('treatment_plan_items')
+      .select('tenant_id')
+      .eq('id', itemId)
+      .maybeSingle()
+    tenantIdHint = itemData?.tenant_id
+  }
+
+  const { tenantId, userId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   const { data: item, error: itemErr } = await supabase
     .from('treatment_plan_items')
@@ -452,7 +516,18 @@ export async function updateItemStatus(
  */
 export async function deletePlanItem(itemId: string, slug?: string): Promise<{ success: boolean }> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: itemData } = await supabase
+      .from('treatment_plan_items')
+      .select('tenant_id')
+      .eq('id', itemId)
+      .maybeSingle()
+    tenantIdHint = itemData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   const { data: item, error: itemErr } = await supabase
     .from('treatment_plan_items')
@@ -492,7 +567,18 @@ export async function deletePlanItem(itemId: string, slug?: string): Promise<{ s
  */
 export async function deleteTreatmentPlan(planId: string, slug?: string): Promise<{ success: boolean }> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: planData } = await supabase
+      .from('treatment_plans')
+      .select('tenant_id')
+      .eq('id', planId)
+      .maybeSingle()
+    tenantIdHint = planData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   const { error: deleteErr } = await supabase
     .from('treatment_plans')
@@ -516,7 +602,18 @@ export async function deleteTreatmentPlan(planId: string, slug?: string): Promis
  */
 export async function setPrimaryPlan(planId: string, patientId: string, slug?: string): Promise<{ success: boolean }> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: planData } = await supabase
+      .from('treatment_plans')
+      .select('tenant_id')
+      .eq('id', planId)
+      .maybeSingle()
+    tenantIdHint = planData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   // Desmarcar todos los demás planes
   await supabase
@@ -552,7 +649,18 @@ export async function recordPlanPayment(
   slug?: string
 ): Promise<{ balance: number; total_paid: number }> {
   const supabase = await createClient()
-  const { tenantId } = await getTenantMembership(supabase)
+  let tenantIdHint: string | undefined
+
+  if (!slug) {
+    const { data: planData } = await supabase
+      .from('treatment_plans')
+      .select('tenant_id')
+      .eq('id', planId)
+      .maybeSingle()
+    tenantIdHint = planData?.tenant_id
+  }
+
+  const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   const validPaid = Math.max(0, Number(totalPaid || 0))
 

@@ -31,9 +31,10 @@ export default async function TreatmentPlansPage({ params, searchParams }: Props
 
   const { data: membership } = await supabase
     .from('tenant_members')
-    .select('tenant_id')
+    .select('tenant_id, tenants!inner(id, slug)')
     .eq('user_id', user.id)
-    .single()
+    .eq('tenants.slug', slug)
+    .maybeSingle()
 
   if (!membership) return notFound()
 
