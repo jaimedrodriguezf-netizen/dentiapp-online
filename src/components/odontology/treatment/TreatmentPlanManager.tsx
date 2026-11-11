@@ -1,0 +1,569 @@
+'use client'
+
+import React, { useState } from 'react'
+import {
+  FileText,
+  Plus,
+  Star,
+  CheckCircle2,
+  Trash2,
+  Clock,
+  Sparkles,
+  AlertCircle,
+} from 'lucide-react'
+import {
+  TreatmentPlan,
+  TreatmentPlanItem,
+  TreatmentPlanItemStatus,
+  DentalAreaType,
+  ToothSurface,
+  ProcedureCategory,
+} from '@/types/treatment'
+import TreatmentFinancialSummary from './TreatmentFinancialSummary'
+import TreatmentPlanItemsTable from './TreatmentPlanItemsTable'
+import AddTreatmentItemModal from './AddTreatmentItemModal'
+import {
+  calculatePlanFinancials,
+  computeItemPricing,
+} from './treatmentPlanHelpers'
+import {
+  createTreatmentPlan,
+  addPlanItem,
+  updateItemDiscount,
+  updateItemStatus,
+  deletePlanItem,
+  deleteTreatmentPlan,
+  setPrimaryPlan,
+  recordPlanPayment,
+} from '@/app/(tenant)/[slug]/odontology/treatments/actions'
+
+interface TreatmentPlanManagerProps {
+  initialPlans?: TreatmentPlan[]
+  patientId?: string
+  slug?: string
+  isReadOnly?: boolean
+}
+
+// Plan de demostración inicial por si no existen planes previos en base de datos
+const createDefaultMockPlan = (patientId = 'mock-patient'): TreatmentPlan => {
+  const initialItems: TreatmentPlanItem[] = [
+    {
+      id: 'item-demo-1',
+      plan_id: 'plan-demo-1',
+      procedure_id: 'proc-1',
+      procedure_name: 'Restauración Resina 2 Caras',
+      category: 'operatoria',
+      tooth_number: 16,
+      surfaces: ['O', 'M'],
+      area_type: 'surface',
+      price: 45.0,
+      discount_percent: 0,
+      discount_amount: 0,
+      final_price: 45.0,
+      status: 'completed',
+    },
+    {
+      id: 'item-demo-2',
+      plan_id: 'plan-demo-1',
+      procedure_id: 'proc-2',
+      procedure_name: 'Endodoncia Multirradicular',
+      category: 'endodoncia',
+      tooth_number: 16,
+      surfaces: [],
+      area_type: 'tooth',
+      price: 180.0,
+      discount_percent: 10,
+      discount_amount: 18.0,
+      final_price: 162.0,
+      status: 'pending',
+    },
+    {
+      id: 'item-demo-3',
+      plan_id: 'plan-demo-1',
+      procedure_id: 'proc-3',
+      procedure_name: 'Profilaxis y Destartraje Ultrasonido',
+      category: 'prevencion',
+      area_type: 'general',
+      price: 40.0,
+      discount_percent: 0,
+      discount_amount: 0,
+      final_price: 40.0,
+      status: 'pending',
+    },
+  ]
+
+  const financials = calculatePlanFinancials(initialItems, 45.0)
+
+  return {
+    id: 'plan-demo-1',
+    tenant_id: 'mock-tenant',
+    patient_id: patientId,
+    name: 'Plan Principal Integral',
+    status: 'in_progress',
+    is_primary: true,
+    specialty: 'Integral',
+    items: initialItems,
+    ...financials,
+  }
+}
+
+export default function TreatmentPlanManager({
+  initialPlans,
+  patientId = 'demo-patient',
+  slug,
+  isReadOnly = false,
+}: TreatmentPlanManagerProps) {
+  const [plans, setPlans] = useState<TreatmentPlan[]>(() => {
+    if (initialPlans && initialPlans.length > 0) {
+      return initialPlans
+    }
+    return [createDefaultMockPlan(patientId)]
+  })
+
+  const [activePlanId, setActivePlanId] = useState<string>(() => {
+    const primary = plans.find((p) => p.is_primary)
+    return primary ? primary.id : plans[0]?.id || ''
+  })
+
+  const [isAddItemModalOpen, setIsAddItemModalOpen] = useState(false)
+  const [isCreatePlanModalOpen, setIsCreatePlanModalOpen] = useState(false)
+  const [newPlanName, setNewPlanName] = useState('Plan Alternativo')
+  const [newPlanSpecialty, setNewPlanSpecialty] = useState('')
+  const [newPlanIsPrimary, setNewPlanIsPrimary] = useState(false)
+  const [isCreatingPlan, setIsCreatingPlan] = useState(false)
+  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null)
+
+  const activePlan = plans.find((p) => p.id === activePlanId) || plans[0]
+
+  // Notificación efímera en UI
+  const showFeedback = (msg: string) => {
+    setFeedbackMessage(msg)
+    setTimeout(() => setFeedbackMessage(null), 3000)
+  }
+
+  // Helper para recalcular el plan en memoria
+  const updatePlanInMemory = (planId: string, updatedItems: TreatmentPlanItem[], totalPaid?: number) => {
+    setPlans((prevPlans) =>
+      prevPlans.map((p) => {
+        if (p.id !== planId) return p
+        const effectivePaid = totalPaid !== undefined ? totalPaid : p.total_paid
+        const financials = calculatePlanFinancials(updatedItems, effectivePaid)
+        return {
+          ...p,
+          items: updatedItems,
+          ...financials,
+        }
+      })
+    )
+  }
+
+  // 1. Crear nuevo plan
+  const handleCreatePlan = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newPlanName.trim()) return
+
+    setIsCreatingPlan(true)
+    try {
+      let createdId = `plan-${Date.now()}`
+      if (slug && patientId && !patientId.startsWith('demo-')) {
+        try {
+          const res = await createTreatmentPlan({
+            slug,
+            patientId,
+            name: newPlanName.trim(),
+            isPrimary: newPlanIsPrimary,
+            specialty: newPlanSpecialty || null,
+          })
+          createdId = res.id
+        } catch (err: unknown) {
+          console.warn('Server action fallback a local state:', err)
+        }
+      }
+
+      const newPlan: TreatmentPlan = {
+        id: createdId,
+        tenant_id: 'current-tenant',
+        patient_id: patientId,
+        name: newPlanName.trim(),
+        status: 'draft',
+        is_primary: newPlanIsPrimary,
+        specialty: newPlanSpecialty || null,
+        items: [],
+        subtotal: 0,
+        total_discount: 0,
+        total: 0,
+        total_completed: 0,
+        total_paid: 0,
+        balance: 0,
+        progress_percent: 0,
+      }
+
+      setPlans((prev) => {
+        let updated = prev
+        if (newPlanIsPrimary) {
+          updated = updated.map((p) => ({ ...p, is_primary: false }))
+        }
+        return [...updated, newPlan]
+      })
+
+      setActivePlanId(createdId)
+      setIsCreatePlanModalOpen(false)
+      setNewPlanName('')
+      setNewPlanSpecialty('')
+      setNewPlanIsPrimary(false)
+      showFeedback('Plan creado exitosamente')
+    } finally {
+      setIsCreatingPlan(false)
+    }
+  }
+
+  // 2. Agregar ítem
+  const handleAddItem = async (itemData: {
+    procedure_id: string
+    procedure_name: string
+    category: ProcedureCategory
+    tooth_number?: number | null
+    surfaces?: ToothSurface[] | null
+    area_type: DentalAreaType
+    area_value?: string | null
+    price: number
+    discount_percent?: number
+    discount_amount?: number
+    notes?: string | null
+  }) => {
+    if (!activePlan) return
+
+    const pricing = computeItemPricing(itemData.price, itemData.discount_percent, itemData.discount_amount)
+
+    const newItem: TreatmentPlanItem = {
+      id: `item-${Date.now()}`,
+      plan_id: activePlan.id,
+      procedure_id: itemData.procedure_id,
+      procedure_name: itemData.procedure_name,
+      category: itemData.category,
+      tooth_number: itemData.tooth_number,
+      surfaces: itemData.surfaces,
+      area_type: itemData.area_type,
+      area_value: itemData.area_value,
+      price: pricing.price,
+      discount_percent: pricing.discount_percent,
+      discount_amount: pricing.discount_amount,
+      final_price: pricing.final_price,
+      status: 'pending',
+      notes: itemData.notes,
+    }
+
+    // Actualización optimista instantánea
+    const updatedItems = [...activePlan.items, newItem]
+    updatePlanInMemory(activePlan.id, updatedItems)
+    showFeedback('Prestación agregada al presupuesto')
+
+    if (slug && !activePlan.id.startsWith('plan-demo-')) {
+      try {
+        await addPlanItem(activePlan.id, itemData, slug)
+      } catch (err: unknown) {
+        console.warn('Error sincronizando con el servidor:', err)
+      }
+    }
+  }
+
+  // 3. Modificar descuento
+  const handleUpdateDiscount = async (itemId: string, discountPercent: number, customDiscountAmount?: number) => {
+    if (!activePlan) return
+
+    const updatedItems = activePlan.items.map((item) => {
+      if (item.id !== itemId) return item
+      const pricing = computeItemPricing(item.price, discountPercent, customDiscountAmount)
+      return {
+        ...item,
+        discount_percent: pricing.discount_percent,
+        discount_amount: pricing.discount_amount,
+        final_price: pricing.final_price,
+      }
+    })
+
+    updatePlanInMemory(activePlan.id, updatedItems)
+    showFeedback('Descuento actualizado')
+
+    if (slug && !activePlan.id.startsWith('plan-demo-')) {
+      try {
+        await updateItemDiscount(itemId, discountPercent, customDiscountAmount, slug)
+      } catch (err: unknown) {
+        console.warn('Error sincronizando descuento:', err)
+      }
+    }
+  }
+
+  // 4. Modificar estado de prestación (pending -> completed -> cancelled)
+  const handleUpdateStatus = async (itemId: string, newStatus: TreatmentPlanItemStatus) => {
+    if (!activePlan) return
+
+    const updatedItems = activePlan.items.map((item) => {
+      if (item.id !== itemId) return item
+      return {
+        ...item,
+        status: newStatus,
+        completed_at: newStatus === 'completed' ? new Date().toISOString() : null,
+      }
+    })
+
+    updatePlanInMemory(activePlan.id, updatedItems)
+    showFeedback(`Prestación marcada como ${newStatus === 'completed' ? 'Realizada' : newStatus}`)
+
+    if (slug && !activePlan.id.startsWith('plan-demo-')) {
+      try {
+        await updateItemStatus(itemId, newStatus, undefined, slug)
+      } catch (err: unknown) {
+        console.warn('Error sincronizando estado:', err)
+      }
+    }
+  }
+
+  // 5. Eliminar ítem
+  const handleDeleteItem = async (itemId: string) => {
+    if (!activePlan) return
+
+    const updatedItems = activePlan.items.filter((item) => item.id !== itemId)
+    updatePlanInMemory(activePlan.id, updatedItems)
+    showFeedback('Prestación eliminada del plan')
+
+    if (slug && !activePlan.id.startsWith('plan-demo-')) {
+      try {
+        await deletePlanItem(itemId, slug)
+      } catch (err: unknown) {
+        console.warn('Error eliminando item:', err)
+      }
+    }
+  }
+
+  // 6. Registrar pago
+  const handleUpdatePayment = async (newTotalPaid: number) => {
+    if (!activePlan) return
+
+    updatePlanInMemory(activePlan.id, activePlan.items, newTotalPaid)
+    showFeedback('Pago / Abono registrado exitosamente')
+
+    if (slug && !activePlan.id.startsWith('plan-demo-')) {
+      try {
+        await recordPlanPayment(activePlan.id, newTotalPaid, slug)
+      } catch (err: unknown) {
+        console.warn('Error registrando pago en servidor:', err)
+      }
+    }
+  }
+
+  // 7. Establecer plan como principal
+  const handleSetPrimary = async (planId: string) => {
+    setPlans((prev) => prev.map((p) => ({ ...p, is_primary: p.id === planId })))
+    showFeedback('Plan establecido como Principal')
+
+    if (slug && !planId.startsWith('plan-demo-')) {
+      try {
+        await setPrimaryPlan(planId, patientId, slug)
+      } catch (err: unknown) {
+        console.warn('Error marcando plan principal:', err)
+      }
+    }
+  }
+
+  // 8. Eliminar plan
+  const handleDeletePlan = async (planId: string) => {
+    if (plans.length <= 1) {
+      alert('No se puede eliminar el único plan de tratamiento del paciente.')
+      return
+    }
+    if (!window.confirm('¿Deseas eliminar este plan de tratamiento y todas sus prestaciones?')) return
+
+    const remainingPlans = plans.filter((p) => p.id !== planId)
+    setPlans(remainingPlans)
+    setActivePlanId(remainingPlans[0].id)
+    showFeedback('Plan de tratamiento eliminado')
+
+    if (slug && !planId.startsWith('plan-demo-')) {
+      try {
+        await deleteTreatmentPlan(planId, slug)
+      } catch (err: unknown) {
+        console.warn('Error eliminando plan:', err)
+      }
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Toast Feedback */}
+      {feedbackMessage && (
+        <div className="fixed bottom-5 right-5 z-50 bg-gray-900 text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2 text-xs font-bold animate-in fade-in slide-in-from-bottom-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          {feedbackMessage}
+        </div>
+      )}
+
+      {/* Tabs de Planes de Tratamiento (Estilo Dentalink) */}
+      <div className="flex items-center justify-between border-b border-gray-200 pb-3 gap-3 overflow-x-auto">
+        <div className="flex items-center gap-2">
+          {plans.map((p) => {
+            const isActive = p.id === activePlan?.id
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setActivePlanId(p.id)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition whitespace-nowrap ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-100'
+                    : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>{p.name}</span>
+                {p.is_primary && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-black uppercase ${
+                      isActive ? 'bg-blue-800 text-blue-100' : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    <Star className="w-2.5 h-2.5 fill-current" /> Principal
+                  </span>
+                )}
+              </button>
+            )
+          })}
+
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => setIsCreatePlanModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 transition whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Nuevo Plan
+            </button>
+          )}
+        </div>
+
+        {/* Acciones del Plan Activo */}
+        {activePlan && !isReadOnly && (
+          <div className="flex items-center gap-2">
+            {!activePlan.is_primary && (
+              <button
+                type="button"
+                onClick={() => handleSetPrimary(activePlan.id)}
+                className="btn btn-xs bg-amber-50 text-amber-700 hover:bg-amber-100 border-amber-200 rounded-lg font-bold flex items-center gap-1"
+                title="Hacer este plan el principal para presupuestar"
+              >
+                <Star className="w-3 h-3" /> Hacer Principal
+              </button>
+            )}
+
+            {plans.length > 1 && (
+              <button
+                type="button"
+                onClick={() => handleDeletePlan(activePlan.id)}
+                className="btn btn-xs bg-red-50 text-red-700 hover:bg-red-100 border-red-200 rounded-lg font-bold flex items-center gap-1"
+                title="Eliminar este plan"
+              >
+                <Trash2 className="w-3 h-3" /> Eliminar Plan
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {activePlan && (
+        <div className="space-y-5 animate-in fade-in">
+          {/* Tarjeta Resumen Financiero */}
+          <TreatmentFinancialSummary plan={activePlan} onUpdatePayment={handleUpdatePayment} />
+
+          {/* Tabla de Prestaciones Presupuestadas */}
+          <TreatmentPlanItemsTable
+            items={activePlan.items}
+            onOpenAddItemModal={() => setIsAddItemModalOpen(true)}
+            onUpdateDiscount={handleUpdateDiscount}
+            onUpdateStatus={handleUpdateStatus}
+            onDeleteItem={handleDeleteItem}
+            disabled={isReadOnly}
+          />
+        </div>
+      )}
+
+      {/* Modal para Agregar Prestación */}
+      <AddTreatmentItemModal
+        isOpen={isAddItemModalOpen}
+        onClose={() => setIsAddItemModalOpen(false)}
+        onAddItem={handleAddItem}
+      />
+
+      {/* Modal para Crear Nuevo Plan */}
+      {isCreatePlanModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-gray-100 shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95">
+            <div className="flex items-center justify-between p-5 border-b border-gray-100 bg-gray-50/70">
+              <h4 className="text-sm font-black text-gray-900">Crear Nuevo Plan de Tratamiento</h4>
+              <button
+                type="button"
+                onClick={() => setIsCreatePlanModalOpen(false)}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleCreatePlan} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Nombre del Plan</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ej. Plan Alternativo, Ortodoncia Invisible..."
+                  value={newPlanName}
+                  onChange={(e) => setNewPlanName(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-bold border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Especialidad (Opcional)</label>
+                <input
+                  type="text"
+                  placeholder="Ej. Rehabilitación Oral, Endodoncia..."
+                  value={newPlanSpecialty}
+                  onChange={(e) => setNewPlanSpecialty(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="checkbox"
+                  id="primary-checkbox"
+                  checked={newPlanIsPrimary}
+                  onChange={(e) => setNewPlanIsPrimary(e.target.checked)}
+                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                />
+                <label htmlFor="primary-checkbox" className="text-xs font-semibold text-gray-700">
+                  Establecer como Plan Principal del paciente
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-4 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setIsCreatePlanModalOpen(false)}
+                  className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingPlan}
+                  className="px-5 py-2 text-xs font-black bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-100"
+                >
+                  {isCreatingPlan ? 'Creando...' : 'Crear Plan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
