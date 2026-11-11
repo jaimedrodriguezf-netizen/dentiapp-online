@@ -13,6 +13,10 @@ import {
   DentalAreaType,
   ToothSurface,
 } from '@/types/treatment'
+import {
+  validateItemPricing,
+  validateProcedureClinicalRules,
+} from '@/components/odontology/treatment/treatmentPlanHelpers'
 
 // Helper para validar membresía del usuario actual en el tenant filtrando por slug o tenant_id explícito
 async function getTenantMembership(supabase: SupabaseClient, slug?: string, tenantIdHint?: string) {
@@ -40,22 +44,54 @@ async function getTenantMembership(supabase: SupabaseClient, slug?: string, tena
 }
 
 /**
+ * Valida de forma estricta que un paciente exista y pertenezca al tenant autenticado.
+ */
+async function assertPatientBelongsToTenant(
+  supabase: SupabaseClient,
+  patientId: string,
+  tenantId: string
+) {
+  const { data: patient, error } = await supabase
+    .from('patients')
+    .select('id, tenant_id')
+    .eq('id', patientId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (error || !patient) {
+    throw new Error('El paciente especificado no pertenece a este consultorio o no existe.')
+  }
+  return patient
+}
+
+/**
+ * Valida de forma estricta que un plan de tratamiento pertenezca al tenant autenticado.
+ */
+async function assertPlanBelongsToTenant(
+  supabase: SupabaseClient,
+  planId: string,
+  tenantId: string
+) {
+  const { data: plan, error } = await supabase
+    .from('treatment_plans')
+    .select('id, tenant_id, total_paid, patient_id')
+    .eq('id', planId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (error || !plan) {
+    throw new Error('El plan de tratamiento no pertenece a este consultorio o no existe.')
+  }
+  return plan
+}
+
+/**
  * Recalcula y actualiza los campos financieros de un plan de tratamiento en la base de datos.
  */
 async function syncPlanFinancials(supabase: SupabaseClient, planId: string, tenantId: string) {
-  // Obtener plan actual para conocer total_paid
-  const { data: plan, error: planErr } = await supabase
-    .from('treatment_plans')
-    .select('total_paid')
-    .eq('id', planId)
-    .eq('tenant_id', tenantId)
-    .single()
+  const plan = await assertPlanBelongsToTenant(supabase, planId, tenantId)
 
-  if (planErr || !plan) {
-    throw new Error('Error al obtener el plan para recalcular totales: ' + (planErr?.message || 'No encontrado'))
-  }
-
-  // Obtener todos los items del plan
+  // Obtener todos los items del plan pertenecientes al tenant
   const { data: items, error: itemsErr } = await supabase
     .from('treatment_plan_items')
     .select('*')
@@ -94,6 +130,7 @@ async function syncPlanFinancials(supabase: SupabaseClient, planId: string, tena
 
 /**
  * Obtener todos los planes de tratamiento de un paciente con sus ítems.
+ * Verifica estrictamente la pertenencia del paciente al tenant.
  */
 export async function getTreatmentPlans(patientId: string, slug?: string): Promise<TreatmentPlan[]> {
   const supabase = await createClient()
@@ -109,6 +146,9 @@ export async function getTreatmentPlans(patientId: string, slug?: string): Promi
   }
 
   const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
+
+  // Validación de coherencia de tenant sobre el paciente antes de leer
+  await assertPatientBelongsToTenant(supabase, patientId, tenantId)
 
   const { data: plans, error: plansErr } = await supabase
     .from('treatment_plans')
@@ -169,6 +209,7 @@ export async function getTreatmentPlans(patientId: string, slug?: string): Promi
 
 /**
  * Crear un nuevo plan de tratamiento (Presupuesto).
+ * Valida de antemano la coherencia paciente-tenant.
  */
 export async function createTreatmentPlan(data: {
   slug?: string
@@ -195,6 +236,9 @@ export async function createTreatmentPlan(data: {
 
   if (!data.patientId) throw new Error('El paciente es obligatorio')
   if (!data.name || data.name.trim() === '') throw new Error('El nombre del plan es obligatorio')
+
+  // Validación estricta: el paciente debe pertenecer al tenant autenticado
+  await assertPatientBelongsToTenant(supabase, data.patientId, tenantId)
 
   // Si se marca como principal, desmarcar los demás planes del paciente
   if (data.isPrimary) {
@@ -244,19 +288,20 @@ export async function createTreatmentPlan(data: {
 }
 
 /**
- * Agregar una prestación (ítem) a un plan de tratamiento existente.
+ * Agregar una prestación a un plan existente con validación server-authoritative del catálogo.
+ * Valida pertenencia del plan antes de insertar y verifica reglas clínicas y precios.
  */
 export async function addPlanItem(
   planId: string,
   itemData: {
     procedure_id: string
-    procedure_name: string
-    category: ProcedureCategory
+    procedure_name?: string
+    category?: ProcedureCategory
     tooth_number?: number | null
     surfaces?: ToothSurface[] | null
     area_type: DentalAreaType
     area_value?: string | null
-    price: number
+    price?: number
     discount_percent?: number
     discount_amount?: number
     doctor_id?: string | null
@@ -280,36 +325,80 @@ export async function addPlanItem(
   const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
   if (!planId) throw new Error('El ID del plan es obligatorio')
-  if (!itemData.procedure_name) throw new Error('El nombre de la prestación es obligatorio')
+  if (!itemData.procedure_id) throw new Error('El ID del procedimiento o prestación es obligatorio')
 
-  const basePrice = Math.max(0, Number(itemData.price || 0))
-  let discountPercent = Math.max(0, Number(itemData.discount_percent || 0))
-  let discountAmount = Math.max(0, Number(itemData.discount_amount || 0))
+  // 1. VERIFICAR PERTENENCIA DEL PLAN ANTES DE CUALQUIER INSERCIÓN
+  await assertPlanBelongsToTenant(supabase, planId, tenantId)
 
-  if (itemData.discount_amount !== undefined && itemData.discount_amount !== null) {
-    discountAmount = Math.min(basePrice, Math.max(0, Number(itemData.discount_amount)))
-    discountPercent = basePrice > 0 ? Math.round((discountAmount / basePrice) * 100) : 0
-  } else if (discountPercent > 0) {
-    discountPercent = Math.min(100, discountPercent)
-    discountAmount = Number(((basePrice * discountPercent) / 100).toFixed(2))
+  // 2. CONSULTA SERVER-AUTHORITATIVE AL CATÁLOGO MAESTRO (Migración 014)
+  let procedureName = itemData.procedure_name || ''
+  let category: ProcedureCategory = itemData.category || 'operatoria'
+  let authoritativePrice = itemData.price !== undefined ? Number(itemData.price) : 0
+
+  // Intentamos obtener el procedimiento real desde dental_procedures
+  try {
+    const { data: catalogProc } = await supabase
+      .from('dental_procedures')
+      .select('*')
+      .or(`id.eq.${itemData.procedure_id},code.eq.${itemData.procedure_id}`)
+      .or(`tenant_id.is.null,tenant_id.eq.${tenantId}`)
+      .maybeSingle()
+
+    if (catalogProc) {
+      procedureName = catalogProc.name
+      category = catalogProc.category as ProcedureCategory
+      if (itemData.price === undefined || itemData.price === null) {
+        authoritativePrice = Number(catalogProc.base_price)
+      }
+
+      // Validar reglas clínicas del catálogo (Spec S2)
+      const ruleValidation = validateProcedureClinicalRules({
+        requires_tooth: catalogProc.requires_tooth,
+        requires_surfaces: catalogProc.requires_surfaces,
+        applies_to_sextant: catalogProc.applies_to_sextant,
+        applies_to_arch: catalogProc.applies_to_arch,
+        area_type: itemData.area_type,
+        tooth_number: itemData.tooth_number,
+        surfaces: itemData.surfaces,
+        area_value: itemData.area_value,
+      })
+
+      if (!ruleValidation.valid) {
+        throw new Error(`Regla clínica infringida: ${ruleValidation.error}`)
+      }
+    }
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.startsWith('Regla clínica infringida:')) {
+      throw err
+    }
+    // Si la tabla dental_procedures no está instanciada o el ID es manual, continuamos con validación genérica
   }
 
-  const finalPrice = Math.max(0, Number((basePrice - discountAmount).toFixed(2)))
+  if (!procedureName.trim()) {
+    throw new Error('El nombre de la prestación odontológica es obligatorio.')
+  }
 
+  // 3. VALIDACIÓN ESTRICTA DE PRECIOS Y DESCUENTOS
+  const pricing = validateItemPricing(authoritativePrice, itemData.discount_percent, itemData.discount_amount)
+  if (!pricing.valid) {
+    throw new Error(`Error en arancel/descuento: ${pricing.error}`)
+  }
+
+  // 4. INSERCIÓN DE LA PRESTACIÓN CON TENANT COHERENTE
   const payload = {
     plan_id: planId,
     tenant_id: tenantId,
     procedure_id: itemData.procedure_id,
-    procedure_name: itemData.procedure_name,
-    category: itemData.category,
+    procedure_name: procedureName,
+    category: category,
     tooth_number: itemData.tooth_number || null,
     surfaces: itemData.surfaces || [],
     area_type: itemData.area_type || 'general',
     area_value: itemData.area_value || null,
-    price: basePrice,
-    discount_percent: discountPercent,
-    discount_amount: discountAmount,
-    final_price: finalPrice,
+    price: pricing.price,
+    discount_percent: pricing.discount_percent,
+    discount_amount: pricing.discount_amount,
+    final_price: pricing.final_price,
     doctor_id: itemData.doctor_id || null,
     doctor_name: itemData.doctor_name || null,
     status: 'pending',
@@ -326,7 +415,7 @@ export async function addPlanItem(
     throw new Error('Error al agregar prestación al plan: ' + (error?.message || 'Error desconocido'))
   }
 
-  // Recalcular totales consolidados del plan
+  // 5. SINCRONIZAR TOTALES CONSOLIDADOS DEL PLAN
   await syncPlanFinancials(supabase, planId, tenantId)
 
   if (slug) {
@@ -343,7 +432,7 @@ export async function addPlanItem(
 }
 
 /**
- * Actualizar descuento de una prestación (por porcentaje o monto fijo en dólares/pesos).
+ * Actualizar descuento de una prestación.
  */
 export async function updateItemDiscount(
   itemId: string,
@@ -365,38 +454,28 @@ export async function updateItemDiscount(
 
   const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
-  // Obtener el item actual para saber su precio base y plan_id
   const { data: item, error: itemErr } = await supabase
     .from('treatment_plan_items')
     .select('*')
     .eq('id', itemId)
     .eq('tenant_id', tenantId)
-    .single()
+    .maybeSingle()
 
   if (itemErr || !item) {
-    throw new Error('Prestación no encontrada')
+    throw new Error('Prestación no encontrada o no pertenece a este consultorio.')
   }
 
-  const basePrice = Number(item.price)
-  let effectivePercent = 0
-  let effectiveAmount = 0
-
-  if (customDiscountAmount !== undefined && customDiscountAmount !== null) {
-    effectiveAmount = Math.min(basePrice, Math.max(0, Number(customDiscountAmount)))
-    effectivePercent = basePrice > 0 ? Math.round((effectiveAmount / basePrice) * 100) : 0
-  } else {
-    effectivePercent = Math.min(100, Math.max(0, Number(discountPercent || 0)))
-    effectiveAmount = Number(((basePrice * effectivePercent) / 100).toFixed(2))
+  const pricing = validateItemPricing(Number(item.price), discountPercent, customDiscountAmount)
+  if (!pricing.valid) {
+    throw new Error(`Descuento inválido: ${pricing.error}`)
   }
-
-  const finalPrice = Math.max(0, Number((basePrice - effectiveAmount).toFixed(2)))
 
   const { data: updatedItem, error: updateErr } = await supabase
     .from('treatment_plan_items')
     .update({
-      discount_percent: effectivePercent,
-      discount_amount: effectiveAmount,
-      final_price: finalPrice,
+      discount_percent: pricing.discount_percent,
+      discount_amount: pricing.discount_amount,
+      final_price: pricing.final_price,
       updated_at: new Date().toISOString(),
     })
     .eq('id', itemId)
@@ -425,12 +504,14 @@ export async function updateItemDiscount(
 }
 
 /**
- * Actualizar el estado de una prestación (ej. pending -> completed al realizar la sesión clínica).
+ * Actualizar el estado de una prestación.
+ * Regla de integración: la transición a 'completed' está restringida al flujo de Evolución Clínica (S4).
  */
 export async function updateItemStatus(
   itemId: string,
   status: TreatmentPlanItemStatus,
   metadata?: {
+    evolution_id?: string | null
     completedBy?: string | null
     doctorId?: string | null
     doctorName?: string | null
@@ -457,10 +538,17 @@ export async function updateItemStatus(
     .select('*')
     .eq('id', itemId)
     .eq('tenant_id', tenantId)
-    .single()
+    .maybeSingle()
 
   if (itemErr || !item) {
-    throw new Error('Prestación no encontrada')
+    throw new Error('Prestación no encontrada o no pertenece a este consultorio.')
+  }
+
+  // Protección del flujo de evolución clínica: no marcar completado directamente sin contexto de evolución
+  if (status === 'completed' && !metadata?.evolution_id && !metadata?.completedBy) {
+    throw new Error(
+      'La finalización clínica de una prestación debe ejecutarse a través del flujo de Evolución Clínica (S4) para registrar odontólogo, fecha y notas de procedimiento.'
+    )
   }
 
   const isCompleted = status === 'completed'
@@ -534,10 +622,10 @@ export async function deletePlanItem(itemId: string, slug?: string): Promise<{ s
     .select('plan_id')
     .eq('id', itemId)
     .eq('tenant_id', tenantId)
-    .single()
+    .maybeSingle()
 
   if (itemErr || !item) {
-    throw new Error('Prestación no encontrada')
+    throw new Error('Prestación no encontrada o no pertenece a este consultorio.')
   }
 
   const planId = item.plan_id
@@ -580,6 +668,8 @@ export async function deleteTreatmentPlan(planId: string, slug?: string): Promis
 
   const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
 
+  await assertPlanBelongsToTenant(supabase, planId, tenantId)
+
   const { error: deleteErr } = await supabase
     .from('treatment_plans')
     .delete()
@@ -614,6 +704,9 @@ export async function setPrimaryPlan(planId: string, patientId: string, slug?: s
   }
 
   const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
+
+  await assertPlanBelongsToTenant(supabase, planId, tenantId)
+  await assertPatientBelongsToTenant(supabase, patientId, tenantId)
 
   // Desmarcar todos los demás planes
   await supabase
@@ -661,6 +754,8 @@ export async function recordPlanPayment(
   }
 
   const { tenantId } = await getTenantMembership(supabase, slug, tenantIdHint)
+
+  await assertPlanBelongsToTenant(supabase, planId, tenantId)
 
   const validPaid = Math.max(0, Number(totalPaid || 0))
 

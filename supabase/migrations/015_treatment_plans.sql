@@ -1,6 +1,7 @@
 -- =====================================================
 -- MIGRACIÓN 015: Planes de Tratamiento y Presupuesto Odontológico
 -- Estilo arquitectónico Dentalink para Dentiapp-online
+-- Con integridad referencial compuesta y RLS estricto por tenant
 -- =====================================================
 
 -- 1. Tabla: treatment_plans (Planes de Tratamiento y Presupuestos)
@@ -14,22 +15,24 @@ CREATE TABLE IF NOT EXISTS public.treatment_plans (
   specialty TEXT,
   doctor_id UUID,
   doctor_name TEXT,
-  subtotal NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  total_discount NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  total NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  total_completed NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  total_paid NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  balance NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  progress_percent INTEGER NOT NULL DEFAULT 0,
+  subtotal NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (subtotal >= 0),
+  total_discount NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_discount >= 0),
+  total NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total >= 0),
+  total_completed NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_completed >= 0),
+  total_paid NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_paid >= 0),
+  balance NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (balance >= 0),
+  progress_percent INTEGER NOT NULL DEFAULT 0 CHECK (progress_percent >= 0 AND progress_percent <= 100),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- Restricción de unicidad compuesta para permitir FKs compuestas que garanticen coherencia de tenant
+  CONSTRAINT uq_treatment_plans_id_tenant UNIQUE (id, tenant_id)
 );
 
 -- 2. Tabla: treatment_plan_items (Prestaciones y Canasta de Procedimientos)
 CREATE TABLE IF NOT EXISTS public.treatment_plan_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  plan_id UUID NOT NULL REFERENCES public.treatment_plans(id) ON DELETE CASCADE,
-  tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  plan_id UUID NOT NULL,
+  tenant_id UUID NOT NULL,
   procedure_id TEXT NOT NULL,
   procedure_name TEXT NOT NULL,
   category TEXT NOT NULL,
@@ -37,10 +40,10 @@ CREATE TABLE IF NOT EXISTS public.treatment_plan_items (
   surfaces TEXT[] DEFAULT '{}',
   area_type TEXT NOT NULL DEFAULT 'general' CHECK (area_type IN ('tooth', 'surface', 'sextant', 'arch', 'general')),
   area_value TEXT,
-  price NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0.00,
-  discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00,
-  final_price NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+  price NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (price >= 0),
+  discount_percent NUMERIC(5,2) NOT NULL DEFAULT 0.00 CHECK (discount_percent >= 0 AND discount_percent <= 100),
+  discount_amount NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (discount_amount >= 0),
+  final_price NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (final_price >= 0),
   doctor_id UUID,
   doctor_name TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'cancelled')),
@@ -48,18 +51,25 @@ CREATE TABLE IF NOT EXISTS public.treatment_plan_items (
   completed_by UUID,
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- FK compuesta que garantiza que un ítem NUNCA pueda pertenecer a un tenant distinto a su plan
+  CONSTRAINT fk_treatment_plan_items_plan_tenant 
+    FOREIGN KEY (plan_id, tenant_id) 
+    REFERENCES public.treatment_plans(id, tenant_id) 
+    ON DELETE CASCADE,
+  -- FK simple a tenants
+  CONSTRAINT fk_treatment_plan_items_tenant 
+    FOREIGN KEY (tenant_id) 
+    REFERENCES public.tenants(id) 
+    ON DELETE CASCADE
 );
 
--- Índices de alto rendimiento para búsquedas por tenant y paciente
+-- Índices de alto rendimiento para búsquedas y joins
 CREATE INDEX IF NOT EXISTS idx_treatment_plans_tenant_patient 
   ON public.treatment_plans(tenant_id, patient_id);
 
-CREATE INDEX IF NOT EXISTS idx_treatment_plan_items_plan 
-  ON public.treatment_plan_items(plan_id);
-
-CREATE INDEX IF NOT EXISTS idx_treatment_plan_items_tenant 
-  ON public.treatment_plan_items(tenant_id);
+CREATE INDEX IF NOT EXISTS idx_treatment_plan_items_plan_tenant 
+  ON public.treatment_plan_items(plan_id, tenant_id);
 
 CREATE INDEX IF NOT EXISTS idx_treatment_plan_items_status 
   ON public.treatment_plan_items(status);
@@ -77,7 +87,14 @@ CREATE POLICY "Members can view treatment plans for their tenant"
 
 CREATE POLICY "Members can insert treatment plans for their tenant"
   ON public.treatment_plans FOR INSERT
-  WITH CHECK (tenant_id = ANY(public.current_user_tenant_ids()));
+  WITH CHECK (
+    tenant_id = ANY(public.current_user_tenant_ids())
+    AND EXISTS (
+      SELECT 1 FROM public.patients p
+      WHERE p.id = patient_id
+        AND p.tenant_id = treatment_plans.tenant_id
+    )
+  );
 
 CREATE POLICY "Members can update treatment plans for their tenant"
   ON public.treatment_plans FOR UPDATE
@@ -95,7 +112,14 @@ CREATE POLICY "Members can view treatment plan items for their tenant"
 
 CREATE POLICY "Members can insert treatment plan items for their tenant"
   ON public.treatment_plan_items FOR INSERT
-  WITH CHECK (tenant_id = ANY(public.current_user_tenant_ids()));
+  WITH CHECK (
+    tenant_id = ANY(public.current_user_tenant_ids())
+    AND EXISTS (
+      SELECT 1 FROM public.treatment_plans tp
+      WHERE tp.id = plan_id
+        AND tp.tenant_id = treatment_plan_items.tenant_id
+    )
+  );
 
 CREATE POLICY "Members can update treatment plan items for their tenant"
   ON public.treatment_plan_items FOR UPDATE

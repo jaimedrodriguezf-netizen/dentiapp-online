@@ -9,8 +9,9 @@ import {
   XCircle,
   MoreVertical,
   Plus,
+  Stethoscope,
 } from 'lucide-react'
-import { TreatmentPlanItem, TreatmentPlanItemStatus } from '@/types/treatment'
+import { TreatmentPlan, TreatmentPlanItem, TreatmentPlanItemStatus } from '@/types/treatment'
 import {
   formatItemAnatomy,
   getItemStatusBadge,
@@ -19,20 +20,24 @@ import {
 } from './treatmentPlanHelpers'
 
 interface TreatmentPlanItemsTableProps {
+  plan: TreatmentPlan
   items: TreatmentPlanItem[]
   onOpenAddItemModal: () => void
   onUpdateDiscount: (itemId: string, discountPercent: number, customDiscountAmount?: number) => Promise<void> | void
   onUpdateStatus: (itemId: string, newStatus: TreatmentPlanItemStatus) => Promise<void> | void
   onDeleteItem: (itemId: string) => Promise<void> | void
+  onEvolveItem?: (item: TreatmentPlanItem, plan: TreatmentPlan) => void
   disabled?: boolean
 }
 
 export default function TreatmentPlanItemsTable({
+  plan,
   items,
   onOpenAddItemModal,
   onUpdateDiscount,
   onUpdateStatus,
   onDeleteItem,
+  onEvolveItem,
   disabled = false,
 }: TreatmentPlanItemsTableProps) {
   const [editingDiscountItemId, setEditingDiscountItemId] = useState<string | null>(null)
@@ -112,7 +117,7 @@ export default function TreatmentPlanItemsTable({
           </div>
           <h5 className="text-sm font-bold text-gray-800">No hay prestaciones en este plan</h5>
           <p className="text-xs text-gray-500 max-w-sm mt-1 mb-4">
-            Seleccioná procedimientos odontológicos, vinculalos a piezas o áreas del odontograma y armá el presupuesto.
+            Seleccioná procedimientos odontológicos del catálogo maestro, asocialos al odontograma y calculá el presupuesto.
           </p>
           <button
             type="button"
@@ -217,7 +222,7 @@ export default function TreatmentPlanItemsTable({
                         <button
                           type="button"
                           onClick={() => handleStartEditDiscount(item)}
-                          disabled={disabled}
+                          disabled={disabled || item.status === 'completed'}
                           title="Hacer clic para editar descuento"
                           className="group inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-gray-100 transition text-[11px]"
                         >
@@ -238,7 +243,7 @@ export default function TreatmentPlanItemsTable({
                       {formatCurrency(item.final_price)}
                     </td>
 
-                    {/* 7. Estado */}
+                    {/* 7. Estado (Con integración a Evolución Clínica) */}
                     <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <span
@@ -247,64 +252,79 @@ export default function TreatmentPlanItemsTable({
                           {badge.label}
                         </span>
 
-                        {/* Dropdown rápido para cambiar estado */}
-                        <div className="dropdown dropdown-end">
+                        {/* Botón rápido de Evolución si está pendiente */}
+                        {item.status === 'pending' && onEvolveItem && (
                           <button
                             type="button"
-                            tabIndex={0}
-                            className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600"
+                            onClick={() => onEvolveItem(item, plan)}
                             disabled={disabled}
-                            title="Cambiar estado"
+                            title="Evolucionar clínicamente (S4)"
+                            className="p-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition flex items-center gap-1 text-[10px] font-bold"
                           >
-                            <MoreVertical className="w-3.5 h-3.5" />
+                            <Stethoscope className="w-3 h-3" />
+                            Evolucionar
                           </button>
-                          <ul
-                            tabIndex={0}
-                            className="dropdown-content menu p-1 shadow-lg bg-white rounded-xl border border-gray-100 w-36 z-50 text-xs font-semibold"
-                          >
-                            <li>
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(item.id, 'pending')}
-                                className="text-red-700 hover:bg-red-50 flex items-center gap-1.5"
-                              >
-                                <Clock className="w-3.5 h-3.5" /> Pendiente
-                              </button>
-                            </li>
-                            <li>
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(item.id, 'completed')}
-                                className="text-blue-700 hover:bg-blue-50 flex items-center gap-1.5"
-                              >
-                                <CheckCircle className="w-3.5 h-3.5" /> Realizado
-                              </button>
-                            </li>
-                            <li>
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(item.id, 'cancelled')}
-                                className="text-gray-500 hover:bg-gray-50 flex items-center gap-1.5"
-                              >
-                                <XCircle className="w-3.5 h-3.5" /> Cancelado
-                              </button>
-                            </li>
-                          </ul>
-                        </div>
+                        )}
                       </div>
                     </td>
 
                     {/* 8. Acciones */}
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        disabled={disabled}
-                        title="Eliminar prestación"
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        {item.status !== 'completed' && (
+                          <div className="dropdown dropdown-end">
+                            <button
+                              type="button"
+                              tabIndex={0}
+                              className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-600"
+                              disabled={disabled}
+                              title="Opciones de estado"
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                            <ul
+                              tabIndex={0}
+                              className="dropdown-content menu p-1 shadow-lg bg-white rounded-xl border border-gray-100 w-36 z-50 text-xs font-semibold"
+                            >
+                              {item.status === 'cancelled' ? (
+                                <li>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStatusChange(item.id, 'pending')}
+                                    className="text-gray-700 hover:bg-gray-50 flex items-center gap-1.5"
+                                  >
+                                    <Clock className="w-3.5 h-3.5 text-blue-600" /> Reactivar
+                                  </button>
+                                </li>
+                              ) : (
+                                <li>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStatusChange(item.id, 'cancelled')}
+                                    className="text-gray-500 hover:bg-gray-50 flex items-center gap-1.5"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" /> Cancelar
+                                  </button>
+                                </li>
+                              )}
+                            </ul>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.id)}
+                          disabled={disabled || item.status === 'completed'}
+                          title={item.status === 'completed' ? 'No se puede eliminar una prestación ya realizada' : 'Eliminar prestación'}
+                          className={`p-1.5 rounded-lg transition ${
+                            item.status === 'completed'
+                              ? 'text-gray-200 cursor-not-allowed'
+                              : 'text-gray-400 hover:text-red-600 hover:bg-red-50'
+                          }`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 )

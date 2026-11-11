@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   X,
   Plus,
@@ -8,47 +8,174 @@ import {
   Layers,
   Smile,
   CircleDot,
+  AlertCircle,
 } from 'lucide-react'
 import {
   DentalAreaType,
   ToothSurface,
   ProcedureCategory,
-  TreatmentPlanItem,
   getInternalSurface,
 } from '@/types/treatment'
 import {
-  computeItemPricing,
+  validateItemPricing,
+  validateProcedureClinicalRules,
+  DentalCatalogItem,
   CATEGORY_LABELS,
   formatCurrency,
 } from './treatmentPlanHelpers'
 
-// Catálogo base de procedimientos odontológicos frecuentes
-const STANDARD_PROCEDURES: Array<{
-  name: string
-  category: ProcedureCategory
-  price: number
-  areaType: DentalAreaType
-  requiresTooth: boolean
-  requiresSurfaces: boolean
-}> = [
-  { name: 'Restauración Resina 1 Cara', category: 'operatoria', price: 35.0, areaType: 'surface', requiresTooth: true, requiresSurfaces: true },
-  { name: 'Restauración Resina 2 Caras', category: 'operatoria', price: 45.0, areaType: 'surface', requiresTooth: true, requiresSurfaces: true },
-  { name: 'Restauración Resina 3+ Caras', category: 'operatoria', price: 55.0, areaType: 'surface', requiresTooth: true, requiresSurfaces: true },
-  { name: 'Endodoncia Unirradicular', category: 'endodoncia', price: 120.0, areaType: 'tooth', requiresTooth: true, requiresSurfaces: false },
-  { name: 'Endodoncia Multirradicular', category: 'endodoncia', price: 180.0, areaType: 'tooth', requiresTooth: true, requiresSurfaces: false },
-  { name: 'Profilaxis y Destartraje Ultrasonido', category: 'prevencion', price: 40.0, areaType: 'general', requiresTooth: false, requiresSurfaces: false },
-  { name: 'Aplicación de Flúor Barniz', category: 'prevencion', price: 25.0, areaType: 'general', requiresTooth: false, requiresSurfaces: false },
-  { name: 'Exodoncia Simple', category: 'cirugia', price: 40.0, areaType: 'tooth', requiresTooth: true, requiresSurfaces: false },
-  { name: 'Exodoncia Tercer Molar Incluida', category: 'cirugia', price: 150.0, areaType: 'tooth', requiresTooth: true, requiresSurfaces: false },
-  { name: 'Corona Cerámica Zirconio', category: 'protesis', price: 300.0, areaType: 'tooth', requiresTooth: true, requiresSurfaces: false },
-  { name: 'Blanqueamiento Dental LED', category: 'operatoria', price: 160.0, areaType: 'arch', requiresTooth: false, requiresSurfaces: false },
-  { name: 'Raspado y Alisado Radicular', category: 'periodoncia', price: 50.0, areaType: 'sextant', requiresTooth: false, requiresSurfaces: false },
-  { name: 'Consulta Diagnóstico & Planificación', category: 'diagnostico', price: 20.0, areaType: 'general', requiresTooth: false, requiresSurfaces: false },
+// Procedimientos estándar del catálogo maestro (Migración 014) para fallback
+const DEFAULT_CATALOG_PROCEDURES: DentalCatalogItem[] = [
+  {
+    id: 'RES-01',
+    code: 'RES-01',
+    name: 'Obturación Resina Simple (1 cara)',
+    category: 'operatoria',
+    base_price: 35.0,
+    requires_tooth: true,
+    requires_surfaces: true,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'RES-02',
+    code: 'RES-02',
+    name: 'Obturación Resina Compuesta (2 caras)',
+    category: 'operatoria',
+    base_price: 45.0,
+    requires_tooth: true,
+    requires_surfaces: true,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'RES-03',
+    code: 'RES-03',
+    name: 'Obturación Resina Compleja (3 o más caras)',
+    category: 'operatoria',
+    base_price: 60.0,
+    requires_tooth: true,
+    requires_surfaces: true,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'ENDO-01',
+    code: 'ENDO-01',
+    name: 'Endodoncia Unirradicular',
+    category: 'endodoncia',
+    base_price: 120.0,
+    requires_tooth: true,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'ENDO-03',
+    code: 'ENDO-03',
+    name: 'Endodoncia Multirradicular',
+    category: 'endodoncia',
+    base_price: 190.0,
+    requires_tooth: true,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'PREV-01',
+    code: 'PREV-01',
+    name: 'Profilaxis Dental y Destartraje Ultrasonido',
+    category: 'prevencion',
+    base_price: 30.0,
+    requires_tooth: false,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: true,
+    is_active: true,
+  },
+  {
+    id: 'PREV-02',
+    code: 'PREV-02',
+    name: 'Aplicación Tópica de Flúor Barniz',
+    category: 'prevencion',
+    base_price: 25.0,
+    requires_tooth: false,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: true,
+    is_active: true,
+  },
+  {
+    id: 'CIR-01',
+    code: 'CIR-01',
+    name: 'Exodoncia Simple',
+    category: 'cirugia',
+    base_price: 40.0,
+    requires_tooth: true,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'CIR-02',
+    code: 'CIR-02',
+    name: 'Exodoncia Quirúrgica / Tercer Molar',
+    category: 'cirugia',
+    base_price: 110.0,
+    requires_tooth: true,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'PROT-01',
+    code: 'PROT-01',
+    name: 'Corona Zirconio Monolítico',
+    category: 'protesis',
+    base_price: 280.0,
+    requires_tooth: true,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'PERIO-01',
+    code: 'PERIO-01',
+    name: 'Raspado y Alisado Radicular por Sextante',
+    category: 'periodoncia',
+    base_price: 45.0,
+    requires_tooth: false,
+    requires_surfaces: false,
+    applies_to_sextant: true,
+    applies_to_arch: false,
+    is_active: true,
+  },
+  {
+    id: 'DIAG-01',
+    code: 'DIAG-01',
+    name: 'Evaluación y Diagnóstico Odontológico Integral',
+    category: 'diagnostico',
+    base_price: 20.0,
+    requires_tooth: false,
+    requires_surfaces: false,
+    applies_to_sextant: false,
+    applies_to_arch: false,
+    is_active: true,
+  },
 ]
 
 interface AddTreatmentItemModalProps {
   isOpen: boolean
   onClose: () => void
+  catalogProcedures?: DentalCatalogItem[]
   onAddItem: (itemData: {
     procedure_id: string
     procedure_name: string
@@ -67,36 +194,45 @@ interface AddTreatmentItemModalProps {
 export default function AddTreatmentItemModal({
   isOpen,
   onClose,
+  catalogProcedures = DEFAULT_CATALOG_PROCEDURES,
   onAddItem,
 }: AddTreatmentItemModalProps) {
+  const [selectedProcedureId, setSelectedProcedureId] = useState<string>(catalogProcedures[0]?.id || 'RES-01')
   const [areaType, setAreaType] = useState<DentalAreaType>('surface')
   const [selectedTooth, setSelectedTooth] = useState<number>(16)
   const [selectedSurfaces, setSelectedSurfaces] = useState<ToothSurface[]>(['O'])
   const [selectedSextant, setSelectedSextant] = useState<string>('S1')
   const [selectedArch, setSelectedArch] = useState<string>('AS')
 
-  const [procedureName, setProcedureName] = useState('Restauración Resina 1 Cara')
-  const [category, setCategory] = useState<ProcedureCategory>('operatoria')
   const [price, setPrice] = useState<number>(35.0)
   const [discountPercent, setDiscountPercent] = useState<number>(0)
   const [notes, setNotes] = useState<string>('')
+  const [validationError, setValidationError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const activeProcedure = catalogProcedures.find((p) => p.id === selectedProcedureId) || catalogProcedures[0]
+
+  useEffect(() => {
+    if (activeProcedure) {
+      setPrice(activeProcedure.base_price)
+      if (activeProcedure.requires_surfaces) {
+        setAreaType('surface')
+      } else if (activeProcedure.requires_tooth) {
+        setAreaType('tooth')
+      } else if (activeProcedure.applies_to_sextant) {
+        setAreaType('sextant')
+      } else if (activeProcedure.applies_to_arch) {
+        setAreaType('arch')
+      } else {
+        setAreaType('general')
+      }
+    }
+  }, [activeProcedure?.id])
 
   if (!isOpen) return null
 
-  // Calcular cuadrante según notación FDI
   const quadrant = Math.floor(selectedTooth / 10)
   const internalSurface = getInternalSurface(quadrant)
-
-  const handleSelectPredefinedProcedure = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const proc = STANDARD_PROCEDURES.find((p) => p.name === e.target.value)
-    if (proc) {
-      setProcedureName(proc.name)
-      setCategory(proc.category)
-      setPrice(proc.price)
-      setAreaType(proc.areaType)
-    }
-  }
 
   const toggleSurface = (surf: ToothSurface) => {
     if (selectedSurfaces.includes(surf)) {
@@ -106,42 +242,68 @@ export default function AddTreatmentItemModal({
     }
   }
 
-  const pricing = computeItemPricing(price, discountPercent)
+  const pricingValidation = validateItemPricing(price, discountPercent)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!procedureName.trim()) return
+    setValidationError(null)
+
+    if (!activeProcedure) return
+
+    let areaValue: string | null = null
+    let toothNum: number | null = null
+    let surfacesToSave: ToothSurface[] | null = null
+
+    if (areaType === 'tooth' || areaType === 'surface') {
+      toothNum = selectedTooth
+      surfacesToSave = areaType === 'surface' ? selectedSurfaces : null
+    } else if (areaType === 'sextant') {
+      areaValue = selectedSextant
+    } else if (areaType === 'arch') {
+      areaValue = selectedArch
+    }
+
+    // Validación de reglas clínicas antes de enviar
+    const rulesCheck = validateProcedureClinicalRules({
+      requires_tooth: activeProcedure.requires_tooth,
+      requires_surfaces: activeProcedure.requires_surfaces,
+      applies_to_sextant: activeProcedure.applies_to_sextant,
+      applies_to_arch: activeProcedure.applies_to_arch,
+      area_type: areaType,
+      tooth_number: toothNum,
+      surfaces: surfacesToSave,
+      area_value: areaValue,
+    })
+
+    if (!rulesCheck.valid) {
+      setValidationError(rulesCheck.error || 'Configuración anatómica inválida')
+      return
+    }
+
+    if (!pricingValidation.valid) {
+      setValidationError(pricingValidation.error || 'Valores de arancel/descuento inválidos')
+      return
+    }
 
     setIsSubmitting(true)
     try {
-      let areaValue: string | null = null
-      let toothNum: number | null = null
-      let surfacesToSave: ToothSurface[] | null = null
-
-      if (areaType === 'tooth' || areaType === 'surface') {
-        toothNum = selectedTooth
-        surfacesToSave = areaType === 'surface' ? selectedSurfaces : null
-      } else if (areaType === 'sextant') {
-        areaValue = selectedSextant
-      } else if (areaType === 'arch') {
-        areaValue = selectedArch
-      }
-
       await onAddItem({
-        procedure_id: `proc-${Date.now()}`,
-        procedure_name: procedureName.trim(),
-        category,
+        procedure_id: activeProcedure.id,
+        procedure_name: activeProcedure.name,
+        category: activeProcedure.category,
         tooth_number: toothNum,
         surfaces: surfacesToSave,
         area_type: areaType,
         area_value: areaValue,
-        price: pricing.price,
-        discount_percent: pricing.discount_percent,
-        discount_amount: pricing.discount_amount,
+        price: pricingValidation.price,
+        discount_percent: pricingValidation.discount_percent,
+        discount_amount: pricingValidation.discount_amount,
         notes: notes.trim() || null,
       })
 
       onClose()
+    } catch (err: unknown) {
+      setValidationError(err instanceof Error ? err.message : 'Error al agregar prestación')
     } finally {
       setIsSubmitting(false)
     }
@@ -160,7 +322,7 @@ export default function AddTreatmentItemModal({
               <h3 className="text-base font-black text-gray-900 tracking-tight">
                 Agregar Prestación al Presupuesto
               </h3>
-              <p className="text-xs text-gray-500">Vincular a piezas, caras o área clínica</p>
+              <p className="text-xs text-gray-500">Catálogo oficial con validación clínica</p>
             </div>
           </div>
           <button
@@ -174,10 +336,35 @@ export default function AddTreatmentItemModal({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-          {/* 1. Selector de Tipo de Área */}
+          {validationError && (
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{validationError}</span>
+            </div>
+          )}
+
+          {/* 1. Selección de Prestación desde el Catálogo */}
+          <div>
+            <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
+              Prestación Odontológica (Catálogo Maestro)
+            </label>
+            <select
+              value={selectedProcedureId}
+              onChange={(e) => setSelectedProcedureId(e.target.value)}
+              className="w-full px-3 py-2 text-xs font-bold border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 bg-white"
+            >
+              {catalogProcedures.map((p) => (
+                <option key={p.id} value={p.id}>
+                  [{p.code}] {p.name} — {formatCurrency(p.base_price)} ({CATEGORY_LABELS[p.category] || p.category})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. Alcance Anatómico */}
           <div>
             <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-2">
-              Alcance Anatómico
+              Alcance Anatómico Clínico
             </label>
             <div className="grid grid-cols-4 gap-2">
               <button
@@ -226,12 +413,12 @@ export default function AddTreatmentItemModal({
                 }`}
               >
                 <Sparkles className="w-4 h-4" />
-                Arcada / Boca
+                Arcada / General
               </button>
             </div>
           </div>
 
-          {/* 2. Configuración Anatómica según selección */}
+          {/* 3. Selección Anatómica Detallada */}
           {(areaType === 'surface' || areaType === 'tooth') && (
             <div className="bg-blue-50/40 p-4 rounded-2xl border border-blue-100 space-y-3">
               <div className="flex items-center justify-between">
@@ -268,7 +455,7 @@ export default function AddTreatmentItemModal({
               {areaType === 'surface' && (
                 <div>
                   <div className="text-[11px] font-bold text-blue-800 mb-1.5">
-                    Caras Anatómicas Afectadas (Cara interna: {internalSurface === 'P' ? 'Palatina' : 'Lingual'})
+                    Caras Anatómicas (Cara interna: {internalSurface === 'P' ? 'Palatina (P)' : 'Lingual (L)'})
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {(['V', 'M', 'D', 'O', internalSurface, 'CV'] as ToothSurface[]).map((surf) => {
@@ -362,131 +549,79 @@ export default function AddTreatmentItemModal({
             </div>
           )}
 
-          {/* 3. Selección de Prestación / Procedimiento */}
-          <div className="space-y-3">
+          {/* 4. Arancel Base y Descuento */}
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
-                Plantilla Rápida de Prestación
+                Arancel ($)
               </label>
-              <select
-                onChange={handleSelectPredefinedProcedure}
-                className="w-full px-3 py-2 text-xs font-medium border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 bg-white"
-              >
-                <option value="">-- Seleccionar prestación frecuente --</option>
-                {STANDARD_PROCEDURES.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.name} (${p.price.toFixed(2)}) - {p.category}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                required
+                value={price}
+                onChange={(e) => setPrice(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 text-xs font-black border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
-                  Nombre de la Prestación
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={procedureName}
-                  onChange={(e) => setProcedureName(e.target.value)}
-                  className="w-full px-3 py-2 text-xs font-bold border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
-                  Especialidad / Categoría
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as ProcedureCategory)}
-                  className="w-full px-3 py-2 text-xs font-bold border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 bg-white"
-                >
-                  {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* 4. Arancel Base y Descuento */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
-                  Arancel Base ($)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  required
-                  value={price}
-                  onChange={(e) => setPrice(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-xs font-black border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
-                  Descuento (%)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={discountPercent}
-                  onChange={(e) => setDiscountPercent(parseFloat(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-xs font-black border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </div>
-
-            {/* Preview de Precios */}
-            <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between text-xs">
-              <span className="text-gray-500">
-                Precio Base: <span className="font-bold text-gray-700">{formatCurrency(pricing.price)}</span>
-                {pricing.discount_amount > 0 && (
-                  <span className="text-amber-600 ml-2 font-medium">
-                    (Desc. {pricing.discount_percent}%: -{formatCurrency(pricing.discount_amount)})
-                  </span>
-                )}
-              </span>
-              <span className="font-black text-gray-900 text-sm">
-                Total: {formatCurrency(pricing.final_price)}
-              </span>
-            </div>
-
-            {/* Notas opcionales */}
             <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1">Notas Clínicas (Opcional)</label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ej. Resina nanohíbrida 3M shade A2, aislamiento absoluto..."
-                className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+              <label className="block text-xs font-black uppercase tracking-wider text-gray-700 mb-1">
+                Descuento (%)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={discountPercent}
+                onChange={(e) => setDiscountPercent(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 text-xs font-black border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
               />
             </div>
           </div>
 
-          {/* Footer Actions */}
+          {/* Preview Financiero */}
+          <div className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between text-xs">
+            <span className="text-gray-500">
+              Arancel: <span className="font-bold text-gray-700">{formatCurrency(pricingValidation.price)}</span>
+              {pricingValidation.discount_amount > 0 && (
+                <span className="text-amber-600 ml-2 font-medium">
+                  (-{formatCurrency(pricingValidation.discount_amount)})
+                </span>
+              )}
+            </span>
+            <span className="font-black text-gray-900 text-sm">
+              Total: {formatCurrency(pricingValidation.final_price)}
+            </span>
+          </div>
+
+          {/* Notas */}
+          <div>
+            <label className="block text-xs font-bold text-gray-700 mb-1">Notas Clínicas (Opcional)</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Ej. Resina nanohíbrida 3M shade A2, aislamiento absoluto..."
+              className="w-full px-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+
+          {/* Botones */}
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2 text-xs font-bold text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-xl transition"
+              className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl transition"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2 text-xs font-black bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-100 transition flex items-center gap-1.5"
+              className="px-5 py-2 text-xs font-black bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-100 transition"
             >
               {isSubmitting ? 'Guardando...' : 'Agregar Prestación'}
             </button>

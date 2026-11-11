@@ -21,3 +21,4 @@ T6: Orquestador - Integración en vista de paciente y verificación Vitest | S5 
 L1: "hola tiene todas las herramientas para este proyecto incluye rea para anlisas una app similar"
 L2: Análisis de Dentalink (https://uisek.softwaredentalink.com/pacientes/6837/tratamiento/10244): extracción de arquitectura de Odontograma (FDI, caras V/M/D/O/P/L, sextantes), catálogo de prestaciones, presupuestos con saldo/avance y evoluciones.
 L3: Decisión de arquitectura del usuario: no dividir horizontalmente por backend/frontend, sino dividir verticalmente por 4 módulos funcionales asignados a agentes en Herdr.
+L4: "ok dale" - Aprobación de ciclo de corrección 1/2 para integración delegada de Planes de Tratamiento (T4/S3) con verificación independiente: validación server-authoritative del catálogo, coherencia estricta de tenant en DB y Server Actions, eliminación de datos ficticios, persistencia con IDs reales y contrato de evolución clínica.
