@@ -16,7 +16,7 @@ T3: Agente 2 - Catálogo de Prestaciones Odontológicas, reglas y aranceles | S2
 T4: Agente 3 - Planes de Tratamiento, Presupuestos y cálculo financiero | S3 | herdr:agent-presupuestos | done | 81adb23, 8165181, de87f47, a8d6079
 T5: Agente 4 - Flujo de Evolución Clínica y notas de atención | S4 | herdr:agent-evolucion | pending
 T6: Orquestador - Integración en vista de paciente y verificación Vitest | S5 | inline | pending
-T7: Compatibilidad remota de esquema legacy para treatment_plans (migración aditiva, preservación de columnas y RLS) | S3, S4, S5 | gentle-ai-worker | in_progress
+T7: Compatibilidad remota de esquema legacy para treatment_plans (migración aditiva, preservación de columnas y RLS) | S3, S4, S5 | gentle-ai-worker | done | fce5e37
 
 ## Log
 L1: "hola tiene todas las herramientas para este proyecto incluye rea para anlisas una app similar"
