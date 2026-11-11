@@ -23,4 +23,6 @@ L2: Análisis de Dentalink (https://uisek.softwaredentalink.com/pacientes/6837/t
 L3: Decisión de arquitectura del usuario: no dividir horizontalmente por backend/frontend, sino dividir verticalmente por 4 módulos funcionales asignados a agentes en Herdr.
 L4: T5 completada - Implementado flujo de evolución clínica (migración 016, Server Action evolveTreatmentItems, componentes EvolveItemModal y EvolutionsHistoryList, suite de 15 tests en evolution.test.ts y revisión RDD aprobada).
 L5: Aprobación humana de ciclo de corrección 1/2: "ok dale" a máximo dos ciclos por módulo con posterior integración y verificación independiente.
+L6: Ciclo final 2/2 completado - Eliminado bloqueo agregado FOR UPDATE en migración 016 reemplazado por bloqueo por fila real; validación anti-suplantación estricta (auth.uid = doctor_id); trigger y RLS de coherencia relacional tenant/paciente/plan; revocación de permisos públicos; suite de pruebas SQL en supabase/tests/clinical_evolutions.test.sql y 23 tests Vitest pasando. Ciclos autorizados agotados (2/2).
+
 
