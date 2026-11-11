@@ -11,7 +11,7 @@ S5: "Integración unificada y suite de pruebas unitarias en Vitest que garantice
 
 ## Tasks
 T1: Definir tipos TypeScript compartidos en src/types/treatment.ts | S1, S2, S3, S4 | inline | pending
-T2: Agente 1 - Odontograma SVG interactivo, caras anatómicas y estados de color | S1 | herdr:agent-odonto | pending
+T2: Agente 1 - Odontograma SVG interactivo, caras anatómicas y estados de color | S1 | herdr:agent-odonto | done: 002d482
 T3: Agente 2 - Catálogo de Prestaciones Odontológicas, reglas y aranceles | S2 | herdr:agent-catalogo | pending
 T4: Agente 3 - Planes de Tratamiento, Presupuestos y cálculo financiero | S3 | herdr:agent-presupuestos | pending
 T5: Agente 4 - Flujo de Evolución Clínica y notas de atención | S4 | herdr:agent-evolucion | pending
