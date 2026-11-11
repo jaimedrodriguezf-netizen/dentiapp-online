@@ -74,7 +74,7 @@ async function assertPlanBelongsToTenant(
 ) {
   const { data: plan, error } = await supabase
     .from('treatment_plans')
-    .select('id, tenant_id, total_paid, patient_id')
+    .select('id, tenant_id, total_paid, total, total_cost, patient_id')
     .eq('id', planId)
     .eq('tenant_id', tenantId)
     .maybeSingle()
@@ -113,6 +113,7 @@ async function syncPlanFinancials(supabase: SupabaseClient, planId: string, tena
       subtotal: financials.subtotal,
       total_discount: financials.total_discount,
       total: financials.total,
+      total_cost: financials.total,
       total_completed: financials.total_completed,
       balance: financials.balance,
       progress_percent: financials.progress_percent,
@@ -195,13 +196,16 @@ export async function getTreatmentPlans(patientId: string, slug?: string): Promi
     const planItems = itemsByPlan[p.id] || []
     return {
       ...p,
-      subtotal: Number(p.subtotal),
-      total_discount: Number(p.total_discount),
-      total: Number(p.total),
-      total_completed: Number(p.total_completed),
-      total_paid: Number(p.total_paid),
-      balance: Number(p.balance),
-      progress_percent: Number(p.progress_percent),
+      description: p.description ?? null,
+      subtotal: Number(p.subtotal ?? p.total_cost ?? 0),
+      total_discount: Number(p.total_discount ?? 0),
+      total: Number(p.total ?? p.total_cost ?? 0),
+      total_cost: Number(p.total_cost ?? p.total ?? 0),
+      total_completed: Number(p.total_completed ?? 0),
+      total_paid: Number(p.total_paid ?? 0),
+      balance: Number(p.balance ?? (Number(p.total ?? p.total_cost ?? 0) - Number(p.total_paid ?? 0))),
+      progress_percent: Number(p.progress_percent ?? 0),
+      doctor_id: p.doctor_id || p.dentist_id || null,
       items: planItems,
     }
   })
@@ -215,6 +219,7 @@ export async function createTreatmentPlan(data: {
   slug?: string
   patientId: string
   name: string
+  description?: string | null
   isPrimary?: boolean
   specialty?: string | null
   doctorId?: string | null
@@ -253,14 +258,18 @@ export async function createTreatmentPlan(data: {
     tenant_id: tenantId,
     patient_id: data.patientId,
     name: data.name.trim(),
+    description: data.description || null,
     is_primary: !!data.isPrimary,
     specialty: data.specialty || null,
     doctor_id: data.doctorId || null,
+    dentist_id: data.doctorId || null,
     doctor_name: data.doctorName || null,
     status: 'draft',
+    items: [],
     subtotal: 0,
     total_discount: 0,
     total: 0,
+    total_cost: 0,
     total_completed: 0,
     total_paid: 0,
     balance: 0,
