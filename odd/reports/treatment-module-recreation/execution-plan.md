@@ -1,14 +1,14 @@
-# Treatment Module Recreation Execution Plan
+# Treatment Module Clean Recreation: Execution Plan & Corrected Artifacts
 
 ## 1. Context & Scope
 - **Human Explicit Decision:** *"la base de dtos es antigua no siver puede eliminar los datos sin ningun problema"*
 - **Selected Scope:** *"Recrear solo el módulo de tratamientos"* on target project `dentiapp-online` (ref: `hevqfjyimtjnxpxrxquy`, PostgreSQL 17).
 - **Target Objects Recreated:**
-  1. `public.dental_procedures` (with 16 deterministic global seed procedures)
-  2. `public.treatment_plans` (composite key with tenant, financial totals, status checks)
-  3. `public.treatment_plan_items` (composite FK to plan+tenant, area types, surfaces, financials)
-  4. `public.clinical_evolutions` (coherence trigger, item IDs jsonb, date, doctor)
-  5. RPC `public.evolve_treatment_items_atomic` (atomic completion, recalculated financials, `SECURITY INVOKER`, using `pg_catalog.btrim`)
+  1. `public.dental_procedures` (16 global seed procedures with deterministic UUIDs)
+  2. `public.treatment_plans` (composite key with tenant, patient coherence trigger, modern financials + consumer columns: `total_cost`, `items`, `description`, `dentist_id`)
+  3. `public.treatment_plan_items` (composite FK to plan+tenant, area types, surfaces, strict financial trigger)
+  4. `public.clinical_evolutions` (composite FK to plan+tenant, relational coherence trigger, doctor identity check)
+  5. RPC `public.evolve_treatment_items_atomic` (enforces `p_doctor_id = auth.uid()`, locks rows, uses `pg_catalog.btrim`, and returns structured `{evolution, updated_item_ids, plan_financials}`)
 - **Preserved Schema:** Auth (`auth.users`), `tenants`, `tenant_members`, `patients`, `dental_records`, files/storage, and other clinical modules. Shared storage trigger `trg_storage_treatment_plans` calling `public.update_storage_bytes()` is re-attached without modifying shared function bodies.
 
 ---
@@ -24,49 +24,67 @@
 
 ---
 
-## 3. Tool Inventory & MCP Capabilities
-- **Child Session:** No direct Supabase MCP tools or CLI access. Parent orchestrator holds the active Supabase connection (`list_projects` / `execute_sql`).
-- **Relay Mechanism:** The child authored pure, self-contained SQL payloads that the parent orchestrator relays via MCP `execute_sql`.
-- **Preflight Inspection:** Preflight query is completely read-only (`SELECT jsonb_pretty(...)`), using dynamic catalog reflection (`to_regclass`, `query_to_xml`) so it runs without syntax error regardless of whether target tables exist.
+## 3. Findings Resolved in this Correction Cycle
+
+1. **Syntactically Valid Hex UUIDs & Authentic Patient Schema:**
+   - Fixture UUID literals now use strictly valid hex characters `[0-9a-fA-F]`.
+   - Distinct UUIDs for Auth Users (`a000...`, `b000...`), Tenant Members (`c000...`), Tenants (`1000...`, `2000...`), and Patients (`e000...`).
+   - Patient fixtures match actual database schema (`first_name`, `last_name`, `cedula`, `tenant_id`, `status`), omitting nonexistent `document_type`/`document_number`.
+
+2. **Consumer-Aligned RPC Signature & Structured Response:**
+   - RPC `evolve_treatment_items_atomic` returns the exact structured payload expected by `evolution` consumer `actions.ts` (lines 164–166):
+     ```json
+     {
+       "success": true,
+       "evolution": { ... },
+       "updated_item_ids": [ ... ],
+       "plan_financials": { "total_completed": ..., "progress_percent": ..., "status": ... }
+     }
+     ```
+   - Enforces `auth.uid() IS NOT NULL` and `p_doctor_id = auth.uid()` to prevent doctor impersonation.
+   - Locks both plan and item rows (`FOR UPDATE`) before evaluating counts or status.
+   - Uses schema-qualified `pg_catalog.btrim`.
+   - Permissions revoked from `PUBLIC` and `anon`; granted to `authenticated`.
+
+3. **Database-Level Integrity Enforced via Triggers & Composite Foreign Keys:**
+   - Trigger `trg_check_treatment_plan_coherence` on `treatment_plans`: blocks any insert/update if the patient belongs to another tenant.
+   - Composite FK `(plan_id, tenant_id) REFERENCES treatment_plans(id, tenant_id)` on both `treatment_plan_items` and `clinical_evolutions`.
+   - Trigger `trg_check_clinical_evolutions_coherence` on `clinical_evolutions`: validates patient, plan, tenant, and doctor tenant membership.
+
+4. **Shared Storage Trigger Preservation:**
+   - Conditionally re-attaches `trg_storage_treatment_plans` on `treatment_plans` if `public.update_storage_bytes` exists, without modifying the shared function body.
+
+5. **Budgets Consumer Query Compatibility:**
+   - `treatment_plans` incorporates the columns selected and written by `budgets` actions (`actions.ts` lines 77, 148, 330–341):
+     `total_cost`, `items`, `description`, and `dentist_id` (foreign key to `public.tenant_members(id)`).
+   - Preserves modern financials (`subtotal`, `total_discount`, `total`, `total_completed`, `total_paid`, `balance`, `progress_percent`) and avoids legacy bidirectional triggers.
+
+6. **Rigorous Rehearsal & Acceptance Suite:**
+   - No `WHEN OTHERS` masks; exact error messages verified.
+   - Out-of-bounds discount percentages (`< 0` or `> 100`) and discount amounts exceeding item price are rejected with explicit exceptions.
+   - Standalone `rehearsal.sql` allows the parent to run a complete rehearsal of the candidate DDL + fixtures + assertions with an unconditional `ROLLBACK` (zero permanent changes).
+
+7. **Preflight Metadata Decoder Corrections:**
+   - Fixed trigger timing decoder bitmask (`BEFORE` when `(tgtype & 2) != 0`, `INSTEAD_OF` when `(tgtype & 64) != 0`, else `AFTER`).
+   - Fixed `PUBLIC` role representation: when `polroles = '{0}'::oid[]`, correctly labels role as `'PUBLIC'` instead of resolving to null.
 
 ---
 
-## 4. Execution Sequence & Guardrails
+## 4. Artifact Manifest
 
-### Phase A: Preflight Inspection
-- File: `odd/reports/treatment-module-recreation/preflight-query.sql`
-- Parent runs preflight via MCP `execute_sql`.
-- Verifies exact table existence, row counts (expected: 0 in test db), foreign keys, triggers, dependent views, and shared functions (`update_storage_bytes`).
-
-### Phase B: Guarded Recreation DDL
-- File: `odd/reports/treatment-module-recreation/recreation-ddl.sql`
-- Wrapped in `BEGIN ... COMMIT`.
-- Drops target tables with `RESTRICT` in reverse dependency order:
-  `clinical_evolutions` -> `treatment_plan_items` -> `treatment_plans` -> `dental_procedures`.
-  If any unforeseen view or foreign key from an external module points to these tables, `RESTRICT` causes an immediate abort, failing closed.
-- Creates the 4 canonical tables with proper indexes, constraints, and RLS policies.
-- Inserts the 16 deterministic seed procedures (`d0000000-0000-4000-8000-000000000001` through `...0016`).
-- Creates `evolve_treatment_items_atomic` RPC with `SECURITY INVOKER` and `btrim`.
-- Conditionally attaches `trg_storage_treatment_plans` to `treatment_plans`.
-
-### Phase C: Acceptance Verification Suite
-- File: `supabase/tests/treatment_module_recreation_acceptance.sql`
-- Executed inside `BEGIN ... ROLLBACK` using authentic PostgreSQL `authenticated` role and JWT sub claims (`auth.uid()`).
-- Covers 8 verification assertions:
-  1. Global procedure visibility and write-protection (0 rows updated on global templates).
-  2. Plan and item creation with financial calculation trigger.
-  3. Multi-tenant isolation (User B cannot see or link to Tenant A records).
-  4. RPC rejection on cross-tenant call.
-  5. RPC rejection on tampered / foreign doctor ID.
-  6. RPC rejection on empty clinical notes.
-  7. Atomic evolution execution: item status -> completed, plan status -> in_progress, progress -> 50%, total_completed -> 31.50, evolution record created.
-  8. RPC rejection on re-evolving already completed items.
-- Transaction rollback guarantees zero test data left behind.
+| Artifact | Repository Path | Purpose |
+| :--- | :--- | :--- |
+| **Preflight Query** | `odd/reports/treatment-module-recreation/preflight-query.sql` | Read-only dynamic metadata query |
+| **Rehearsal Script** | `odd/reports/treatment-module-recreation/rehearsal.sql` | Real DDL + Fixtures + 11 Tests + `ROLLBACK` |
+| **Recreation DDL** | `odd/reports/treatment-module-recreation/recreation-ddl.sql` | Guarded DDL (`BEGIN ... COMMIT`) |
+| **Acceptance Suite** | `supabase/tests/treatment_module_recreation_acceptance.sql` | Transactional acceptance test suite |
+| **Feature Document** | `odd/tasks/planes-tratamiento.md` | Task & Log tracking (`L6`, `T7`) |
 
 ---
 
-## 5. Artifact Status Summary
-- Preflight Artifact: `odd/reports/treatment-module-recreation/preflight-query.sql` (Ready)
-- Recreation DDL Artifact: `odd/reports/treatment-module-recreation/recreation-ddl.sql` (Ready)
-- Acceptance Test Artifact: `supabase/tests/treatment_module_recreation_acceptance.sql` (Ready)
-- Task/Log Record: `odd/tasks/planes-tratamiento.md` (Updated with L6 and T7)
+## 5. Execution Instructions for Parent Orchestrator
+1. **Step 1 (Preflight):** Run `odd/reports/treatment-module-recreation/preflight-query.sql` via Supabase MCP `execute_sql`.
+2. **Step 2 (Rehearsal):** Run `odd/reports/treatment-module-recreation/rehearsal.sql` via Supabase MCP `execute_sql`.
+   - Confirms that the candidate DDL, fixtures, triggers, RLS policies, and RPC pass all 11 assertions against live Postgres 17 without altering any table permanently (ends in `ROLLBACK;`).
+3. **Step 3 (Guarded DDL):** After successful rehearsal, run `odd/reports/treatment-module-recreation/recreation-ddl.sql` via Supabase MCP `execute_sql` to apply the permanent clean recreation.
+4. **Step 4 (Final Acceptance):** Run `supabase/tests/treatment_module_recreation_acceptance.sql` via Supabase MCP `execute_sql` to confirm post-DDL operational integrity.

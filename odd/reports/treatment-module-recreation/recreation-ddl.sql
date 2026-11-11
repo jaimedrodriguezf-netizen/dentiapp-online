@@ -3,7 +3,7 @@
 -- Project: dentiapp-online (ref: hevqfjyimtjnxpxrxquy)
 -- Strictly recreates ONLY:
 --   1. public.dental_procedures
---   2. public.treatment_plans
+--   2. public.treatment_plans (with consumed columns: total_cost, items, description, dentist_id)
 --   3. public.treatment_plan_items
 --   4. public.clinical_evolutions
 --   + RPC evolve_treatment_items_atomic
@@ -17,20 +17,21 @@ BEGIN;
 -- ==============================================================================
 -- STEP 1: GUARDED CLEANUP OF THE 4 MODULE TABLES
 -- Drops are executed in reverse dependency order with RESTRICT.
--- If any unrelated table or view depends on these, the transaction aborts.
 -- ==============================================================================
 
 -- Drop triggers if they exist
 DROP TRIGGER IF EXISTS trg_storage_treatment_plans ON public.treatment_plans;
 DROP TRIGGER IF EXISTS trg_check_clinical_evolutions_coherence ON public.clinical_evolutions;
+DROP TRIGGER IF EXISTS trg_check_treatment_plan_coherence ON public.treatment_plans;
 DROP TRIGGER IF EXISTS trg_validate_item_financials ON public.treatment_plan_items;
 
--- Drop function / RPC
+-- Drop functions / RPC
 DROP FUNCTION IF EXISTS public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.check_clinical_evolutions_coherence();
+DROP FUNCTION IF EXISTS public.check_treatment_plan_coherence();
 DROP FUNCTION IF EXISTS public.validate_treatment_plan_item_financials();
 
--- Drop tables with RESTRICT (fails closed if unexpected dependents exist)
+-- Drop tables with RESTRICT (fails closed if unexpected external dependents exist)
 DROP TABLE IF EXISTS public.clinical_evolutions RESTRICT;
 DROP TABLE IF EXISTS public.treatment_plan_items RESTRICT;
 DROP TABLE IF EXISTS public.treatment_plans RESTRICT;
@@ -47,8 +48,8 @@ CREATE TABLE public.dental_procedures (
   code VARCHAR(50) NOT NULL,
   name VARCHAR(255) NOT NULL,
   category VARCHAR(50) NOT NULL,
-  base_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-  estimated_duration_min INT DEFAULT 30,
+  base_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (base_price >= 0),
+  estimated_duration_min INT DEFAULT 30 CHECK (estimated_duration_min > 0),
   requires_tooth BOOLEAN NOT NULL DEFAULT false,
   requires_surfaces BOOLEAN NOT NULL DEFAULT false,
   applies_to_sextant BOOLEAN NOT NULL DEFAULT false,
@@ -146,7 +147,8 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- ==============================================================================
 -- STEP 3: TABLE 2 - treatment_plans (Planes de Tratamiento y Presupuesto)
--- Source: feat/planes-tratamiento-presupuestos (branch tip 81a2bdc)
+-- Preserves modern financial columns and includes consumer-selected columns:
+-- total_cost, items, description, dentist_id (tenant_members.id)
 -- ==============================================================================
 
 CREATE TABLE public.treatment_plans (
@@ -154,14 +156,18 @@ CREATE TABLE public.treatment_plans (
   tenant_id UUID NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
   patient_id UUID NOT NULL REFERENCES public.patients(id) ON DELETE CASCADE,
   name TEXT NOT NULL DEFAULT 'Plan Principal',
+  description TEXT,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved', 'in_progress', 'completed', 'cancelled')),
   is_primary BOOLEAN NOT NULL DEFAULT false,
   specialty TEXT,
   doctor_id UUID,
+  dentist_id UUID REFERENCES public.tenant_members(id) ON DELETE SET NULL,
   doctor_name TEXT,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
   subtotal NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (subtotal >= 0),
   total_discount NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_discount >= 0),
   total NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total >= 0),
+  total_cost NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_cost >= 0),
   total_completed NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_completed >= 0),
   total_paid NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (total_paid >= 0),
   balance NUMERIC(10,2) NOT NULL DEFAULT 0.00 CHECK (balance >= 0),
@@ -198,6 +204,37 @@ CREATE POLICY "Tenant members can delete treatment plans"
   ON public.treatment_plans FOR DELETE
   TO authenticated
   USING (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
+
+-- Trigger de coherencia relacional: rechaza planes cuyo paciente no pertenece al tenant
+CREATE OR REPLACE FUNCTION public.check_treatment_plan_coherence()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_catalog
+AS $$
+DECLARE
+  v_patient_tenant UUID;
+BEGIN
+  SELECT p.tenant_id INTO v_patient_tenant
+  FROM public.patients p
+  WHERE p.id = NEW.patient_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Incoherencia relacional: Paciente no encontrado.';
+  END IF;
+
+  IF v_patient_tenant <> NEW.tenant_id THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El paciente no pertenece al tenant del plan.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_check_treatment_plan_coherence
+  BEFORE INSERT OR UPDATE ON public.treatment_plans
+  FOR EACH ROW
+  EXECUTE FUNCTION public.check_treatment_plan_coherence();
 
 -- ==============================================================================
 -- STEP 4: TABLE 3 - treatment_plan_items (Canasta y Prestaciones del Plan)
@@ -267,15 +304,34 @@ CREATE POLICY "Tenant members can delete plan items"
   USING (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
 
 -- Trigger para validar consistencia matemática de precios y descuentos en items
+-- Rechaza valores fuera de rango en lugar de truncar silenciosamente
 CREATE OR REPLACE FUNCTION public.validate_treatment_plan_item_financials()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF NEW.discount_percent > 0 AND NEW.discount_amount = 0 THEN
-    NEW.discount_amount := ROUND((NEW.price * NEW.discount_percent / 100.0), 2);
+  IF NEW.price < 0 THEN
+    RAISE EXCEPTION 'El precio no puede ser negativo: %', NEW.price;
   END IF;
-  NEW.final_price := GREATEST(0, ROUND(NEW.price - NEW.discount_amount, 2));
+
+  IF NEW.discount_percent < 0 OR NEW.discount_percent > 100 THEN
+    RAISE EXCEPTION 'discount_percent debe estar entre 0 y 100: %', NEW.discount_percent;
+  END IF;
+
+  -- Si se modifica o especifica el porcentaje, recalcular el monto de descuento
+  IF TG_OP = 'INSERT' OR NEW.discount_percent <> OLD.discount_percent THEN
+    NEW.discount_amount := ROUND((NEW.price * NEW.discount_percent / 100.0), 2);
+  ELSIF NEW.discount_amount <> OLD.discount_amount THEN
+    IF NEW.price > 0 THEN
+      NEW.discount_percent := ROUND((NEW.discount_amount / NEW.price * 100.0), 2);
+    END IF;
+  END IF;
+
+  IF NEW.discount_amount > NEW.price THEN
+    RAISE EXCEPTION 'discount_amount (%) no puede exceder el precio (%)', NEW.discount_amount, NEW.price;
+  END IF;
+
+  NEW.final_price := ROUND(NEW.price - NEW.discount_amount, 2);
   RETURN NEW;
 END;
 $$;
@@ -304,7 +360,11 @@ CREATE TABLE public.clinical_evolutions (
   materials TEXT,
   signature TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT fk_clinical_evolutions_plan_tenant
+    FOREIGN KEY (plan_id, tenant_id)
+    REFERENCES public.treatment_plans(id, tenant_id)
+    ON DELETE CASCADE
 );
 
 CREATE INDEX idx_clinical_evolutions_plan ON public.clinical_evolutions(plan_id);
@@ -376,6 +436,14 @@ BEGIN
     RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al paciente indicado.';
   END IF;
 
+  -- Validar que el doctor sea miembro activo del tenant
+  IF NOT EXISTS (
+    SELECT 1 FROM public.tenant_members tm
+    WHERE tm.tenant_id = NEW.tenant_id AND (tm.user_id = NEW.doctor_id OR tm.id = NEW.doctor_id)
+  ) THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El doctor indicado no es miembro del tenant.';
+  END IF;
+
   RETURN NEW;
 END;
 $$;
@@ -388,7 +456,9 @@ CREATE TRIGGER trg_check_clinical_evolutions_coherence
 -- ==============================================================================
 -- STEP 6: RPC evolve_treatment_items_atomic
 -- Source: feat/planes-tratamiento-evolucion (commit b378423)
+-- Requires auth.uid() IS NOT NULL and p_doctor_id = auth.uid()
 -- Uses standard PostgreSQL pg_catalog.btrim and SECURITY INVOKER
+-- Returns exact keys expected by consumer: {evolution, updated_item_ids, plan_financials}
 -- ==============================================================================
 
 CREATE OR REPLACE FUNCTION public.evolve_treatment_items_atomic(
@@ -421,29 +491,39 @@ DECLARE
   v_evolution_id UUID;
   v_result JSONB;
 BEGIN
+  -- 1. Validaciones básicas de parámetros
   IF p_plan_id IS NULL THEN
     RAISE EXCEPTION 'p_plan_id es requerido.';
   END IF;
 
   IF p_item_ids IS NULL OR array_length(p_item_ids, 1) IS NULL OR array_length(p_item_ids, 1) = 0 THEN
-    RAISE EXCEPTION 'Debe proporcionar al menos un ID de prestacion en p_item_ids.';
+    RAISE EXCEPTION 'Debe seleccionar al menos una prestacion para evolucionar.';
   END IF;
 
   IF p_notes IS NULL OR pg_catalog.btrim(p_notes) = '' THEN
-    RAISE EXCEPTION 'Las notas clinicas de evolucion son requeridas.';
+    RAISE EXCEPTION 'La nota clinica es obligatoria.';
   END IF;
 
   IF p_doctor_id IS NULL THEN
-    RAISE EXCEPTION 'p_doctor_id es requerido.';
+    RAISE EXCEPTION 'El identificador UUID del odontologo es requerido.';
   END IF;
 
   IF p_doctor_name IS NULL OR pg_catalog.btrim(p_doctor_name) = '' THEN
-    RAISE EXCEPTION 'p_doctor_name es requerido.';
+    RAISE EXCEPTION 'El nombre del odontologo es requerido.';
   END IF;
 
+  -- 2. Validar identidad del llamador autenticado
   v_caller_uid := auth.uid();
+  IF v_caller_uid IS NULL THEN
+    RAISE EXCEPTION 'Operacion no autorizada: llamador no autenticado.';
+  END IF;
 
-  -- Obtener y bloquear el plan de tratamiento para evitar condiciones de carrera concurrentes
+  -- Prohibir suplantación de identidad del profesional
+  IF p_doctor_id <> v_caller_uid THEN
+    RAISE EXCEPTION 'No se permite suplantar la identidad de otro profesional.';
+  END IF;
+
+  -- 3. Obtener y bloquear el plan de tratamiento para evitar condiciones de carrera concurrentes
   SELECT tp.tenant_id, tp.patient_id, tp.status
   INTO v_tenant_id, v_patient_id, v_current_plan_status
   FROM public.treatment_plans tp
@@ -459,24 +539,19 @@ BEGIN
   END IF;
 
   -- Validar que el llamador pertenezca al tenant del plan
-  IF v_caller_uid IS NOT NULL THEN
-    IF NOT EXISTS (
-      SELECT 1 FROM public.tenant_members tm
-      WHERE tm.tenant_id = v_tenant_id AND tm.user_id = v_caller_uid
-    ) THEN
-      RAISE EXCEPTION 'No tiene permisos en el tenant del plan de tratamiento.';
-    END IF;
-  END IF;
-
-  -- Validar que el doctor proporcionado pertenezca al mismo tenant
   IF NOT EXISTS (
     SELECT 1 FROM public.tenant_members tm
-    WHERE tm.tenant_id = v_tenant_id AND (tm.user_id = p_doctor_id OR tm.id = p_doctor_id)
+    WHERE tm.tenant_id = v_tenant_id AND tm.user_id = v_caller_uid
   ) THEN
-    RAISE EXCEPTION 'El doctor indicado (%) no pertenece al tenant del plan.', p_doctor_id;
+    RAISE EXCEPTION 'No tiene permisos en el tenant del plan de tratamiento.';
   END IF;
 
-  -- Validar que todos los items existan, pertenezcan a este plan y tenant, y esten pendientes
+  -- 4. Bloquear y validar ítems
+  PERFORM 1
+  FROM public.treatment_plan_items tpi
+  WHERE tpi.id = ANY(p_item_ids)
+  FOR UPDATE;
+
   SELECT COUNT(*)
   INTO v_item_count
   FROM public.treatment_plan_items tpi
@@ -495,55 +570,56 @@ BEGIN
     RAISE EXCEPTION 'Uno o mas items ya fueron realizados o cancelados previamente.';
   END IF;
 
-  -- 1. Actualizar el estado de los items a completed
+  -- 5. Actualizar el estado de los items a completed
   UPDATE public.treatment_plan_items
   SET
     status = 'completed',
-    completed_at = NOW(),
-    completed_by = COALESCE(v_caller_uid, p_doctor_id),
+    completed_at = pg_catalog.now(),
+    completed_by = v_caller_uid,
     doctor_id = p_doctor_id,
     doctor_name = pg_catalog.btrim(p_doctor_name),
-    updated_at = NOW()
+    updated_at = pg_catalog.now()
   WHERE id = ANY(p_item_ids)
     AND plan_id = p_plan_id
     AND tenant_id = v_tenant_id;
 
-  -- 2. Recalcular totales y progreso financiero del plan
+  -- 6. Recalcular totales y progreso financiero del plan
   SELECT
-    COUNT(*),
-    COUNT(*) FILTER (WHERE status = 'completed'),
-    COALESCE(SUM(final_price) FILTER (WHERE status = 'completed'), 0.00)
-  INTO v_total_items, v_completed_items, v_total_completed
+    COALESCE(SUM(final_price) FILTER (WHERE status = 'completed'), 0.00),
+    COUNT(*) FILTER (WHERE status <> 'cancelled'),
+    COUNT(*) FILTER (WHERE status = 'completed')
+  INTO
+    v_total_completed,
+    v_total_items,
+    v_completed_items
   FROM public.treatment_plan_items
   WHERE plan_id = p_plan_id
-    AND tenant_id = v_tenant_id
-    AND status <> 'cancelled';
+    AND tenant_id = v_tenant_id;
 
   IF v_total_items > 0 THEN
-    v_progress_percent := ROUND((v_completed_items::NUMERIC / v_total_items::NUMERIC) * 100);
+    v_progress_percent := ROUND((v_completed_items::numeric / v_total_items::numeric) * 100);
   ELSE
     v_progress_percent := 0;
   END IF;
 
   IF v_completed_items = v_total_items AND v_total_items > 0 THEN
     v_new_plan_status := 'completed';
-  ELSE
+  ELSIF v_current_plan_status = 'draft' THEN
     v_new_plan_status := 'in_progress';
+  ELSE
+    v_new_plan_status := v_current_plan_status;
   END IF;
 
   UPDATE public.treatment_plans
   SET
     total_completed = v_total_completed,
     progress_percent = v_progress_percent,
-    status = CASE
-      WHEN status IN ('draft', 'approved', 'in_progress') THEN v_new_plan_status
-      ELSE status
-    END,
-    updated_at = NOW()
+    status = v_new_plan_status,
+    updated_at = pg_catalog.now()
   WHERE id = p_plan_id
     AND tenant_id = v_tenant_id;
 
-  -- 3. Insertar registro de evolucion clinica
+  -- 7. Insertar registro de evolucion clinica
   INSERT INTO public.clinical_evolutions (
     tenant_id,
     plan_id,
@@ -562,7 +638,7 @@ BEGIN
     v_tenant_id,
     p_plan_id,
     v_patient_id,
-    to_jsonb(p_item_ids),
+    pg_catalog.to_jsonb(p_item_ids),
     COALESCE(p_date, CURRENT_DATE),
     p_doctor_id,
     pg_catalog.btrim(p_doctor_name),
@@ -570,25 +646,44 @@ BEGIN
     CASE WHEN p_complications IS NOT NULL THEN pg_catalog.btrim(p_complications) ELSE NULL END,
     CASE WHEN p_materials IS NOT NULL THEN pg_catalog.btrim(p_materials) ELSE NULL END,
     CASE WHEN p_signature IS NOT NULL THEN pg_catalog.btrim(p_signature) ELSE NULL END,
-    NOW(),
-    NOW()
+    pg_catalog.now(),
+    pg_catalog.now()
   )
   RETURNING id INTO v_evolution_id;
 
+  -- 8. Construir respuesta atómica estructurada esperada por actions.ts
   v_result := jsonb_build_object(
     'success', true,
-    'evolution_id', v_evolution_id,
-    'plan_id', p_plan_id,
-    'evolved_items_count', array_length(p_item_ids, 1),
-    'plan_status', v_new_plan_status,
-    'progress_percent', v_progress_percent,
-    'total_completed', v_total_completed
+    'evolution', jsonb_build_object(
+      'id', v_evolution_id,
+      'tenant_id', v_tenant_id,
+      'plan_id', p_plan_id,
+      'patient_id', v_patient_id,
+      'item_ids', pg_catalog.to_jsonb(p_item_ids),
+      'date', COALESCE(p_date, CURRENT_DATE),
+      'doctor_id', p_doctor_id,
+      'doctor_name', pg_catalog.btrim(p_doctor_name),
+      'notes', pg_catalog.btrim(p_notes),
+      'complications', pg_catalog.btrim(p_complications),
+      'materials', pg_catalog.btrim(p_materials),
+      'signature', pg_catalog.btrim(p_signature),
+      'created_at', pg_catalog.now()
+    ),
+    'updated_item_ids', pg_catalog.to_jsonb(p_item_ids),
+    'plan_financials', jsonb_build_object(
+      'total_completed', v_total_completed,
+      'progress_percent', v_progress_percent,
+      'status', v_new_plan_status
+    )
   );
 
   RETURN v_result;
 END;
 $$;
 
+-- Restricción de permisos: Revocar acceso público y anónimo, restringir a usuarios autenticados
+REVOKE ALL ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) FROM anon;
 GRANT EXECUTE ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) TO authenticated;
 
 -- ==============================================================================

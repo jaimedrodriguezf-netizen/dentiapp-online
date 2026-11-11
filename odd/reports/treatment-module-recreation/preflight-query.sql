@@ -1,6 +1,8 @@
 -- ==============================================================================
 -- PREFLIGHT METADATA QUERY: Treatment Module Clean Recreation
 -- Strictly Read-Only. Returns a single JSONB summary document.
+-- Fixed: Trigger timing decoder (BEFORE / INSTEAD_OF / AFTER)
+-- Fixed: PUBLIC role representation (polroles = '{0}')
 -- Safe to run via Supabase MCP execute_sql.
 -- ==============================================================================
 
@@ -84,7 +86,7 @@ fks_summary AS (
     AND (src.relname IN (SELECT table_name FROM target_tables) OR tgt.relname IN (SELECT table_name FROM target_tables))
 ),
 
--- 4. Dependent Triggers on target tables
+-- 4. Dependent Triggers on target tables (Timing decoder corrected)
 triggers_summary AS (
   SELECT
     jsonb_agg(
@@ -93,11 +95,15 @@ triggers_summary AS (
         'table_name', cls.relname,
         'function_name', proc.proname,
         'function_schema', nsp_p.nspname,
-        'timing', CASE trg.tgtype & 66 WHEN 2 THEN 'BEFORE' WHEN 64 THEN 'AFTER' ELSE 'INSTEAD_OF' END,
+        'timing', CASE
+          WHEN (trg.tgtype & 2) != 0 THEN 'BEFORE'
+          WHEN (trg.tgtype & 64) != 0 THEN 'INSTEAD_OF'
+          ELSE 'AFTER'
+        END,
         'events', ARRAY[
-          CASE WHEN trg.tgtype & 4 <> 0 THEN 'INSERT' END,
-          CASE WHEN trg.tgtype & 8 <> 0 THEN 'DELETE' END,
-          CASE WHEN trg.tgtype & 16 <> 0 THEN 'UPDATE' END
+          CASE WHEN (trg.tgtype & 4) != 0 THEN 'INSERT' END,
+          CASE WHEN (trg.tgtype & 8) != 0 THEN 'DELETE' END,
+          CASE WHEN (trg.tgtype & 16) != 0 THEN 'UPDATE' END
         ]
       )
     ) AS triggers
@@ -135,7 +141,7 @@ views_summary AS (
     AND dep_cls.relkind IN ('v', 'm')
 ),
 
--- 6. RLS Policies on target tables
+-- 6. RLS Policies on target tables (PUBLIC role oid 0 decoded correctly)
 policies_summary AS (
   SELECT
     COALESCE(
@@ -150,11 +156,14 @@ policies_summary AS (
             WHEN 'd' THEN 'DELETE'
             WHEN '*' THEN 'ALL'
           END,
-          'roles', (
-            SELECT array_agg(r.rolname)
-            FROM pg_roles r
-            WHERE r.oid = ANY(pol.polroles)
-          ),
+          'roles', CASE
+            WHEN pol.polroles = '{0}'::oid[] THEN ARRAY['PUBLIC']
+            ELSE (
+              SELECT array_agg(COALESCE(r.rolname, 'PUBLIC'))
+              FROM unnest(pol.polroles) AS p_oid
+              LEFT JOIN pg_roles r ON r.oid = p_oid
+            )
+          END,
           'using_expression', pg_get_expr(pol.polqual, pol.polrelid),
           'with_check_expression', pg_get_expr(pol.polwithcheck, pol.polrelid)
         )
@@ -190,7 +199,7 @@ grants_summary AS (
   WHERE to_regclass('public.' || quote_ident(tt.table_name)) IS NOT NULL
 ),
 
--- 8. Shared Functions definitions: update_storage_bytes, current_user_tenant_ids
+-- 8. Shared Functions definitions: update_storage_bytes, current_user_tenant_ids, evolve_treatment_items_atomic
 shared_functions_summary AS (
   SELECT
     COALESCE(
