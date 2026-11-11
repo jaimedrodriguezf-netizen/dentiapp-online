@@ -8,6 +8,7 @@ import {
   getCategoryBadgeClasses,
   getCategoryLabel,
   ProcedureSelectionContext,
+  ProcedureValidationResult,
   validateProcedureRules,
 } from './catalogHelpers'
 import ProcedureCatalogModal from './ProcedureCatalogModal'
@@ -21,10 +22,12 @@ import {
 
 export interface ProcedureCatalogSelectorProps {
   procedures: DentalProcedure[]
+  selectedProcedure?: DentalProcedure | null
   selectedProcedureId?: string | null
   onSelectProcedure: (procedure: DentalProcedure) => void
   onClearProcedure?: () => void
   selectionContext?: ProcedureSelectionContext
+  onValidationChange?: (result: ProcedureValidationResult) => void
   disabled?: boolean
   placeholder?: string
   filterCategory?: ProcedureCategory | 'all'
@@ -32,10 +35,12 @@ export interface ProcedureCatalogSelectorProps {
 
 export default function ProcedureCatalogSelector({
   procedures,
+  selectedProcedure: selectedProcedureProp,
   selectedProcedureId,
   onSelectProcedure,
   onClearProcedure,
   selectionContext,
+  onValidationChange,
   disabled = false,
   placeholder = 'Buscar o seleccionar prestación...',
   filterCategory = 'all',
@@ -45,10 +50,11 @@ export default function ProcedureCatalogSelector({
   const [isModalOpen, setIsModalOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const selectedProcedure = useMemo(() => {
+  const effectiveSelectedProcedure = useMemo(() => {
+    if (selectedProcedureProp !== undefined) return selectedProcedureProp
     if (!selectedProcedureId) return null
     return procedures.find((p) => p.id === selectedProcedureId) || null
-  }, [procedures, selectedProcedureId])
+  }, [selectedProcedureProp, selectedProcedureId, procedures])
 
   // Filtrado de resultados rápidos en el dropdown
   const filteredQuickList = useMemo(() => {
@@ -70,31 +76,38 @@ export default function ProcedureCatalogSelector({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  const validation = selectedProcedure && selectionContext
-    ? validateProcedureRules(selectedProcedure, selectionContext)
-    : null
+  const validation = useMemo(() => {
+    if (!effectiveSelectedProcedure || !selectionContext) return null
+    return validateProcedureRules(effectiveSelectedProcedure, selectionContext)
+  }, [effectiveSelectedProcedure, selectionContext])
+
+  useEffect(() => {
+    if (validation && onValidationChange) {
+      onValidationChange(validation)
+    }
+  }, [validation, onValidationChange])
 
   return (
     <div ref={containerRef} className="relative w-full">
-      {selectedProcedure ? (
+      {effectiveSelectedProcedure ? (
         <div className="flex items-center justify-between gap-3 p-3 bg-blue-50/50 border border-blue-200 rounded-xl transition-all">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-0.5">
               <span className="font-mono text-xs font-bold text-blue-900 bg-blue-100 px-2 py-0.5 rounded">
-                {selectedProcedure.code}
+                {effectiveSelectedProcedure.code}
               </span>
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getCategoryBadgeClasses(selectedProcedure.category)}`}>
-                {getCategoryLabel(selectedProcedure.category)}
+              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${getCategoryBadgeClasses(effectiveSelectedProcedure.category)}`}>
+                {getCategoryLabel(effectiveSelectedProcedure.category)}
               </span>
-              {selectedProcedure.estimated_duration_min && (
+              {effectiveSelectedProcedure.estimated_duration_min && (
                 <span className="text-[11px] text-slate-500 flex items-center gap-0.5">
-                  <Clock className="w-3 h-3" /> {selectedProcedure.estimated_duration_min}m
+                  <Clock className="w-3 h-3" /> {effectiveSelectedProcedure.estimated_duration_min}m
                 </span>
               )}
             </div>
 
             <p className="text-sm font-bold text-slate-800 truncate">
-              {selectedProcedure.name}
+              {effectiveSelectedProcedure.name}
             </p>
 
             {validation && !validation.isValid && (
@@ -107,7 +120,7 @@ export default function ProcedureCatalogSelector({
 
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-base font-extrabold text-blue-950">
-              {formatPrice(selectedProcedure.base_price)}
+              {formatPrice(effectiveSelectedProcedure.base_price)}
             </span>
 
             {!disabled && (
@@ -166,7 +179,7 @@ export default function ProcedureCatalogSelector({
       )}
 
       {/* Dropdown Typeahead Rápido */}
-      {isOpenDropdown && !selectedProcedure && (
+      {isOpenDropdown && !effectiveSelectedProcedure && (
         <div className="absolute top-full left-0 right-0 mt-1 z-40 bg-white rounded-xl shadow-xl border border-slate-200 max-h-64 overflow-y-auto divide-y divide-slate-100">
           {filteredQuickList.length === 0 ? (
             <div className="p-3 text-center text-xs text-slate-500">

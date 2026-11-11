@@ -18,6 +18,26 @@ export interface ProcedureQueryOptions {
 export type CreateProcedureInput = Omit<DentalProcedure, 'id' | 'tenant_id' | 'created_at' | 'updated_at'>
 export type UpdateProcedureInput = Partial<CreateProcedureInput>
 
+function mapProcedureRow(row: Record<string, unknown>): DentalProcedure {
+  return {
+    id: String(row.id),
+    tenant_id: row.tenant_id ? String(row.tenant_id) : null,
+    code: String(row.code),
+    name: String(row.name),
+    category: row.category as ProcedureCategory,
+    base_price: Number(row.base_price) || 0,
+    estimated_duration_min: row.estimated_duration_min ? Number(row.estimated_duration_min) : 30,
+    requires_tooth: Boolean(row.requires_tooth),
+    requires_surfaces: Boolean(row.requires_surfaces),
+    applies_to_sextant: Boolean(row.applies_to_sextant),
+    applies_to_arch: Boolean(row.applies_to_arch),
+    description: row.description ? String(row.description) : null,
+    is_active: Boolean(row.is_active),
+    created_at: row.created_at ? String(row.created_at) : undefined,
+    updated_at: row.updated_at ? String(row.updated_at) : undefined,
+  }
+}
+
 async function getTenantContext(supabase: SupabaseClient, slug: string) {
   const { data: userData } = await supabase.auth.getUser()
   const user = userData?.user
@@ -45,7 +65,8 @@ async function getTenantContext(supabase: SupabaseClient, slug: string) {
 }
 
 /**
- * Consulta procedimientos del catálogo para el tenant o plantillas globales base
+ * Consulta prestaciones del catálogo para el tenant o plantillas globales base.
+ * Si el tenant tiene una versión propia con el mismo código, esta tiene precedencia sobre la global.
  */
 export async function getDentalProcedures(
   slug: string,
@@ -77,38 +98,34 @@ export async function getDentalProcedures(
 
     const cleanSearch = search.trim()
     if (cleanSearch) {
-      // Typeahead por código o nombre
       query = query.or(`code.ilike.%${cleanSearch}%,name.ilike.%${cleanSearch}%,description.ilike.%${cleanSearch}%`)
     }
 
-    query = query
-      .order('category', { ascending: true })
-      .order('code', { ascending: true })
-      .limit(limit)
-
-    const { data, error } = await query
+    const { data, error } = await query.limit(limit * 2)
 
     if (error) {
       return actionError(`Error al consultar catálogo: ${error.message}`)
     }
 
-    const procedures: DentalProcedure[] = (data || []).map((row) => ({
-      id: row.id,
-      tenant_id: row.tenant_id,
-      code: row.code,
-      name: row.name,
-      category: row.category as ProcedureCategory,
-      base_price: Number(row.base_price) || 0,
-      estimated_duration_min: row.estimated_duration_min ? Number(row.estimated_duration_min) : 30,
-      requires_tooth: Boolean(row.requires_tooth),
-      requires_surfaces: Boolean(row.requires_surfaces),
-      applies_to_sextant: Boolean(row.applies_to_sextant),
-      applies_to_arch: Boolean(row.applies_to_arch),
-      description: row.description || null,
-      is_active: Boolean(row.is_active),
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-    }))
+    // Deduplicación: si el tenant personalizó una prestación con el mismo código, prevalece la del tenant
+    const proceduresMap = new Map<string, DentalProcedure>()
+    const sortedRows = (data || []).sort((a, b) => {
+      if (a.tenant_id === null && b.tenant_id !== null) return -1
+      if (a.tenant_id !== null && b.tenant_id === null) return 1
+      return 0
+    })
+
+    for (const row of sortedRows) {
+      const proc = mapProcedureRow(row as Record<string, unknown>)
+      proceduresMap.set(proc.code, proc)
+    }
+
+    const procedures = Array.from(proceduresMap.values())
+      .sort((a, b) => {
+        if (a.category !== b.category) return a.category.localeCompare(b.category)
+        return a.code.localeCompare(b.code)
+      })
+      .slice(0, limit)
 
     return actionSuccess(procedures)
   } catch (err: unknown) {
@@ -185,7 +202,7 @@ export async function createDentalProcedure(
     }
 
     revalidatePath(`/${slug}/odontology/catalog`)
-    return actionSuccess(data as DentalProcedure, 'Procedimiento creado exitosamente')
+    return actionSuccess(mapProcedureRow(data as Record<string, unknown>), 'Procedimiento creado exitosamente')
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Error inesperado al crear procedimiento'
     return actionError(message)
@@ -193,7 +210,8 @@ export async function createDentalProcedure(
 }
 
 /**
- * Actualiza un procedimiento existente perteneciente al tenant
+ * Actualiza un procedimiento existente perteneciente al tenant.
+ * Prohíbe terminantemente modificar plantillas globales base (tenant_id IS NULL).
  */
 export async function updateDentalProcedure(
   slug: string,
@@ -203,6 +221,25 @@ export async function updateDentalProcedure(
   try {
     const supabase = await createClient()
     const { tenantId } = await getTenantContext(supabase, slug)
+
+    // Verificar existencia y pertenencia al tenant
+    const { data: existing, error: fetchError } = await supabase
+      .from('dental_procedures')
+      .select('id, tenant_id')
+      .eq('id', procedureId)
+      .maybeSingle()
+
+    if (fetchError || !existing) {
+      return actionError('Prestación no encontrada')
+    }
+
+    if (!existing.tenant_id) {
+      return actionError('No se pueden modificar las prestaciones globales base del sistema')
+    }
+
+    if (existing.tenant_id !== tenantId) {
+      return actionError('No tenés permisos para modificar esta prestación')
+    }
 
     const updatePayload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
@@ -239,7 +276,7 @@ export async function updateDentalProcedure(
     }
 
     revalidatePath(`/${slug}/odontology/catalog`)
-    return actionSuccess(data as DentalProcedure, 'Procedimiento actualizado exitosamente')
+    return actionSuccess(mapProcedureRow(data as Record<string, unknown>), 'Procedimiento actualizado exitosamente')
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Error inesperado al actualizar procedimiento'
     return actionError(message)
@@ -247,7 +284,8 @@ export async function updateDentalProcedure(
 }
 
 /**
- * Habilita o deshabilita una prestación del catálogo
+ * Habilita o deshabilita una prestación del catálogo perteneciente al tenant.
+ * Prohíbe alterar estado de plantillas globales base.
  */
 export async function toggleDentalProcedureStatus(
   slug: string,
@@ -257,6 +295,24 @@ export async function toggleDentalProcedureStatus(
   try {
     const supabase = await createClient()
     const { tenantId } = await getTenantContext(supabase, slug)
+
+    const { data: existing, error: fetchError } = await supabase
+      .from('dental_procedures')
+      .select('id, tenant_id')
+      .eq('id', procedureId)
+      .maybeSingle()
+
+    if (fetchError || !existing) {
+      return actionError('Prestación no encontrada')
+    }
+
+    if (!existing.tenant_id) {
+      return actionError('No se pueden modificar las prestaciones globales base del sistema')
+    }
+
+    if (existing.tenant_id !== tenantId) {
+      return actionError('No tenés permisos para modificar esta prestación')
+    }
 
     const { error } = await supabase
       .from('dental_procedures')

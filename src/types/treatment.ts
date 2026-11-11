@@ -67,7 +67,7 @@ export type ProcedureCategory =
 
 export interface DentalProcedure {
   id: string
-  tenant_id: string
+  tenant_id: string | null
   code: string
   name: string
   category: ProcedureCategory

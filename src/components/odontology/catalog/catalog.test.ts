@@ -8,6 +8,8 @@ import {
   getCategoryLabel,
   getCategoryBadgeClasses,
   validateProcedureRules,
+  SEED_PROCEDURE_IDS,
+  canMutateProcedure,
 } from './catalogHelpers'
 import ProcedureCatalogModal from './ProcedureCatalogModal'
 import ProcedureCatalogSelector from './ProcedureCatalogSelector'
@@ -518,5 +520,102 @@ describe('ProcedureCatalogSelector Component', () => {
     const clearBtn = screen.getByTitle('Cambiar prestación')
     fireEvent.click(clearBtn)
     expect(mockOnClear).toHaveBeenCalledTimes(1)
+  })
+
+  it('permite pasar selectedProcedure directamente como objeto', () => {
+    const proc = MOCK_PROCEDURES[0]
+    render(
+      React.createElement(ProcedureCatalogSelector, {
+        procedures: MOCK_PROCEDURES,
+        selectedProcedure: proc,
+        onSelectProcedure: mockOnSelect,
+        onClearProcedure: mockOnClear,
+      })
+    )
+
+    expect(screen.getByText('RES-01')).toBeInTheDocument()
+    expect(screen.getByText('Obturación Resina Simple (1 cara)')).toBeInTheDocument()
+  })
+
+  it('notifica onValidationChange cuando cambia la prestación o el contexto', () => {
+    const onValidationChange = vi.fn()
+    const procWithTooth = MOCK_PROCEDURES[0] // requires_tooth: true
+
+    render(
+      React.createElement(ProcedureCatalogSelector, {
+        procedures: MOCK_PROCEDURES,
+        selectedProcedure: procWithTooth,
+        selectionContext: { toothNumber: null }, // falta diente
+        onSelectProcedure: mockOnSelect,
+        onValidationChange,
+      })
+    )
+
+    expect(onValidationChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        isValid: false,
+        errors: expect.arrayContaining([expect.stringContaining('pieza dental')]),
+      })
+    )
+  })
+})
+
+describe('Reglas de Seguridad y Persistencia de Procedimientos', () => {
+  it('soporta tenant_id null para prestaciones globales base del sistema', () => {
+    const globalProcedure: DentalProcedure = {
+      id: SEED_PROCEDURE_IDS.RES_01,
+      tenant_id: null,
+      code: 'RES-01',
+      name: 'Obturación Resina Simple (1 cara)',
+      category: 'operatoria',
+      base_price: 35.0,
+      requires_tooth: true,
+      requires_surfaces: true,
+      applies_to_sextant: false,
+      applies_to_arch: false,
+      is_active: true,
+    }
+
+    expect(globalProcedure.tenant_id).toBeNull()
+    expect(canMutateProcedure(globalProcedure)).toBe(false)
+  })
+
+  it('permite mutar procedimientos propios del tenant pero no globales', () => {
+    const tenantProc: DentalProcedure = {
+      id: 'custom-proc-1',
+      tenant_id: 'tenant-123',
+      code: 'CUST-01',
+      name: 'Procedimiento Propio',
+      category: 'operatoria',
+      base_price: 50.0,
+      requires_tooth: false,
+      requires_surfaces: false,
+      applies_to_sextant: false,
+      applies_to_arch: false,
+      is_active: true,
+    }
+
+    const globalProc: DentalProcedure = {
+      id: SEED_PROCEDURE_IDS.ENDO_01,
+      tenant_id: null,
+      code: 'ENDO-01',
+      name: 'Endodoncia Unirradicular',
+      category: 'endodoncia',
+      base_price: 120.0,
+      requires_tooth: true,
+      requires_surfaces: false,
+      applies_to_sextant: false,
+      applies_to_arch: false,
+      is_active: true,
+    }
+
+    expect(canMutateProcedure(tenantProc)).toBe(true)
+    expect(canMutateProcedure(globalProc)).toBe(false)
+  })
+
+  it('contiene identificadores UUID determinísticos y reales para las 16 prestaciones del seed', () => {
+    expect(Object.keys(SEED_PROCEDURE_IDS)).toHaveLength(16)
+    expect(SEED_PROCEDURE_IDS.RES_01).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+    expect(SEED_PROCEDURE_IDS.ORTO_01).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
   })
 })

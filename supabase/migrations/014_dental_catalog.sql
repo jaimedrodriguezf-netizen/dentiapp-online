@@ -47,36 +47,43 @@ CREATE POLICY "Users can view procedures for their tenant or global templates"
     tenant_id IN (SELECT tenant_id FROM tenant_members WHERE user_id = auth.uid())
   );
 
--- Inserción: solo para su tenant
+-- Inserción: solo para su tenant (prohíbe crear prestaciones globales con tenant_id IS NULL)
 CREATE POLICY "Users can insert procedures for their tenant"
   ON dental_procedures FOR INSERT
   WITH CHECK (
+    tenant_id IS NOT NULL AND
     tenant_id IN (SELECT tenant_id FROM tenant_members WHERE user_id = auth.uid())
   );
 
--- Actualización: solo procedimientos de su propio tenant
+-- Actualización: solo procedimientos de su propio tenant (prohíbe alterar plantillas globales)
 CREATE POLICY "Users can update procedures for their tenant"
   ON dental_procedures FOR UPDATE
   USING (
+    tenant_id IS NOT NULL AND
     tenant_id IN (SELECT tenant_id FROM tenant_members WHERE user_id = auth.uid())
   )
   WITH CHECK (
+    tenant_id IS NOT NULL AND
     tenant_id IN (SELECT tenant_id FROM tenant_members WHERE user_id = auth.uid())
   );
 
--- Eliminación: solo procedimientos de su propio tenant
+-- Eliminación: solo procedimientos de su propio tenant (prohíbe eliminar plantillas globales)
 CREATE POLICY "Users can delete procedures for their tenant"
   ON dental_procedures FOR DELETE
   USING (
+    tenant_id IS NOT NULL AND
     tenant_id IN (SELECT tenant_id FROM tenant_members WHERE user_id = auth.uid())
   );
 
 -- ==========================================================
 -- Seed Inicial de Prestaciones Odontológicas Comunes (~16 prestaciones)
+-- Con UUIDs fijos y determinísticos (d0000000-0000-4000-8000-000000000001..16)
 -- Con tenant_id = NULL para funcionar como catálogo base universal
 -- ==========================================================
 
 INSERT INTO dental_procedures (
+  id,
+  tenant_id,
   code,
   name,
   category,
@@ -90,6 +97,8 @@ INSERT INTO dental_procedures (
   is_active
 ) VALUES
   (
+    'd0000000-0000-4000-8000-000000000001',
+    NULL,
     'RES-01',
     'Obturación Resina Simple (1 cara)',
     'operatoria',
@@ -103,6 +112,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000002',
+    NULL,
     'RES-02',
     'Obturación Resina Compuesta (2 caras)',
     'operatoria',
@@ -116,6 +127,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000003',
+    NULL,
     'RES-03',
     'Obturación Resina Compleja (3 o más caras)',
     'operatoria',
@@ -129,6 +142,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000004',
+    NULL,
     'ENDO-01',
     'Endodoncia Unirradicular',
     'endodoncia',
@@ -142,6 +157,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000005',
+    NULL,
     'ENDO-02',
     'Endodoncia Birradicular',
     'endodoncia',
@@ -155,6 +172,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000006',
+    NULL,
     'ENDO-03',
     'Endodoncia Multirradicular',
     'endodoncia',
@@ -168,6 +187,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000007',
+    NULL,
     'PREV-01',
     'Profilaxis Dental y Destartraje Ultrasonido',
     'prevencion',
@@ -181,6 +202,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000008',
+    NULL,
     'PREV-02',
     'Aplicación Tópica de Flúor Barniz',
     'prevencion',
@@ -194,6 +217,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000009',
+    NULL,
     'PREV-03',
     'Sellante de Fosas y Fisuras',
     'prevencion',
@@ -207,6 +232,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000010',
+    NULL,
     'CIR-01',
     'Exodoncia Simple',
     'cirugia',
@@ -220,6 +247,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000011',
+    NULL,
     'CIR-02',
     'Exodoncia Quirúrgica / Tercer Molar',
     'cirugia',
@@ -233,6 +262,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000012',
+    NULL,
     'PROT-01',
     'Corona Zirconio Monolítico',
     'protesis',
@@ -246,6 +277,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000013',
+    NULL,
     'PROT-02',
     'Incrustación Estética Cerámica (Inlay / Onlay)',
     'protesis',
@@ -259,6 +292,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000014',
+    NULL,
     'PERIO-01',
     'Raspado y Alisado Radicular por Sextante',
     'periodoncia',
@@ -272,6 +307,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000015',
+    NULL,
     'DIAG-01',
     'Evaluación y Diagnóstico Odontológico Integral',
     'diagnostico',
@@ -285,6 +322,8 @@ INSERT INTO dental_procedures (
     true
   ),
   (
+    'd0000000-0000-4000-8000-000000000016',
+    NULL,
     'ORTO-01',
     'Instalación de Brackets Metálicos Bimaxilar',
     'ortodoncia',
@@ -297,4 +336,16 @@ INSERT INTO dental_procedures (
     'Cementación directa de aparatología fija metálica en arcada superior e inferior.',
     true
   )
-ON CONFLICT DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET
+  code = EXCLUDED.code,
+  name = EXCLUDED.name,
+  category = EXCLUDED.category,
+  base_price = EXCLUDED.base_price,
+  estimated_duration_min = EXCLUDED.estimated_duration_min,
+  requires_tooth = EXCLUDED.requires_tooth,
+  requires_surfaces = EXCLUDED.requires_surfaces,
+  applies_to_sextant = EXCLUDED.applies_to_sextant,
+  applies_to_arch = EXCLUDED.applies_to_arch,
+  description = EXCLUDED.description,
+  is_active = EXCLUDED.is_active,
+  updated_at = NOW();

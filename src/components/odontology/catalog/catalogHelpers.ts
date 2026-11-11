@@ -28,6 +28,45 @@ export interface ProcedureValidationResult {
   errors: string[]
 }
 
+/**
+ * Identificadores UUID determinísticos y reales para las 16 prestaciones clínicas base del seed.
+ * Permite a los módulos de Planes de Tratamiento y Presupuestos vincular ítems de forma consistente.
+ */
+export const SEED_PROCEDURE_IDS = {
+  RES_01: 'd0000000-0000-4000-8000-000000000001',
+  RES_02: 'd0000000-0000-4000-8000-000000000002',
+  RES_03: 'd0000000-0000-4000-8000-000000000003',
+  ENDO_01: 'd0000000-0000-4000-8000-000000000004',
+  ENDO_02: 'd0000000-0000-4000-8000-000000000005',
+  ENDO_03: 'd0000000-0000-4000-8000-000000000006',
+  PREV_01: 'd0000000-0000-4000-8000-000000000007',
+  PREV_02: 'd0000000-0000-4000-8000-000000000008',
+  PREV_03: 'd0000000-0000-4000-8000-000000000009',
+  CIR_01: 'd0000000-0000-4000-8000-000000000010',
+  CIR_02: 'd0000000-0000-4000-8000-000000000011',
+  PROT_01: 'd0000000-0000-4000-8000-000000000012',
+  PROT_02: 'd0000000-0000-4000-8000-000000000013',
+  PERIO_01: 'd0000000-0000-4000-8000-000000000014',
+  DIAG_01: 'd0000000-0000-4000-8000-000000000015',
+  ORTO_01: 'd0000000-0000-4000-8000-000000000016',
+} as const
+
+export type SeedProcedureKey = keyof typeof SEED_PROCEDURE_IDS
+
+/**
+ * Determina si una prestación es una plantilla global del sistema
+ */
+export function isGlobalProcedure(procedure: { tenant_id?: string | null }): boolean {
+  return procedure.tenant_id === null || procedure.tenant_id === undefined
+}
+
+/**
+ * Verifica si el usuario/tenant tiene permisos para mutar la prestación (no se pueden alterar plantillas globales)
+ */
+export function canMutateProcedure(procedure: { tenant_id?: string | null }): boolean {
+  return !isGlobalProcedure(procedure)
+}
+
 export const PROCEDURE_CATEGORIES: { id: ProcedureCategory | 'all'; label: string }[] = [
   { id: 'all', label: 'Todas' },
   { id: 'operatoria', label: 'Operatoria' },
@@ -97,7 +136,7 @@ export function formatPrice(amount: number): string {
 }
 
 /**
- * Filtra procedimientos en memoria según criterios de búsqueda y reglas clínicas
+ * Filtra prestaciones en memoria según criterios de búsqueda y reglas clínicas
  */
 export function filterProcedures(
   procedures: DentalProcedure[],
