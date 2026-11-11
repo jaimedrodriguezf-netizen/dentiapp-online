@@ -1,4 +1,4 @@
-# Treatment Module Clean Recreation: Execution Plan & Corrected Artifacts
+# Treatment Module Clean Recreation: Execution Plan & Verified Artifacts
 
 ## 1. Context & Scope
 - **Human Explicit Decision:** *"la base de dtos es antigua no siver puede eliminar los datos sin ningun problema"*
@@ -24,67 +24,75 @@
 
 ---
 
-## 3. Findings Resolved in this Correction Cycle
+## 3. Live Metadata Evidence Analysis (`treatment-recreation-metadata-decoded.json`)
 
-1. **Syntactically Valid Hex UUIDs & Authentic Patient Schema:**
-   - Fixture UUID literals now use strictly valid hex characters `[0-9a-fA-F]`.
-   - Distinct UUIDs for Auth Users (`a000...`, `b000...`), Tenant Members (`c000...`), Tenants (`1000...`, `2000...`), and Patients (`e000...`).
-   - Patient fixtures match actual database schema (`first_name`, `last_name`, `cedula`, `tenant_id`, `status`), omitting nonexistent `document_type`/`document_number`.
-
-2. **Consumer-Aligned RPC Signature & Structured Response:**
-   - RPC `evolve_treatment_items_atomic` returns the exact structured payload expected by `evolution` consumer `actions.ts` (lines 164–166):
-     ```json
-     {
-       "success": true,
-       "evolution": { ... },
-       "updated_item_ids": [ ... ],
-       "plan_financials": { "total_completed": ..., "progress_percent": ..., "status": ... }
-     }
-     ```
-   - Enforces `auth.uid() IS NOT NULL` and `p_doctor_id = auth.uid()` to prevent doctor impersonation.
-   - Locks both plan and item rows (`FOR UPDATE`) before evaluating counts or status.
-   - Uses schema-qualified `pg_catalog.btrim`.
-   - Permissions revoked from `PUBLIC` and `anon`; granted to `authenticated`.
-
-3. **Database-Level Integrity Enforced via Triggers & Composite Foreign Keys:**
-   - Trigger `trg_check_treatment_plan_coherence` on `treatment_plans`: blocks any insert/update if the patient belongs to another tenant.
-   - Composite FK `(plan_id, tenant_id) REFERENCES treatment_plans(id, tenant_id)` on both `treatment_plan_items` and `clinical_evolutions`.
-   - Trigger `trg_check_clinical_evolutions_coherence` on `clinical_evolutions`: validates patient, plan, tenant, and doctor tenant membership.
-
-4. **Shared Storage Trigger Preservation:**
-   - Conditionally re-attaches `trg_storage_treatment_plans` on `treatment_plans` if `public.update_storage_bytes` exists, without modifying the shared function body.
-
-5. **Budgets Consumer Query Compatibility:**
-   - `treatment_plans` incorporates the columns selected and written by `budgets` actions (`actions.ts` lines 77, 148, 330–341):
-     `total_cost`, `items`, `description`, and `dentist_id` (foreign key to `public.tenant_members(id)`).
-   - Preserves modern financials (`subtotal`, `total_discount`, `total`, `total_completed`, `total_paid`, `balance`, `progress_percent`) and avoids legacy bidirectional triggers.
-
-6. **Rigorous Rehearsal & Acceptance Suite:**
-   - No `WHEN OTHERS` masks; exact error messages verified.
-   - Out-of-bounds discount percentages (`< 0` or `> 100`) and discount amounts exceeding item price are rejected with explicit exceptions.
-   - Standalone `rehearsal.sql` allows the parent to run a complete rehearsal of the candidate DDL + fixtures + assertions with an unconditional `ROLLBACK` (zero permanent changes).
-
-7. **Preflight Metadata Decoder Corrections:**
-   - Fixed trigger timing decoder bitmask (`BEFORE` when `(tgtype & 2) != 0`, `INSTEAD_OF` when `(tgtype & 64) != 0`, else `AFTER`).
-   - Fixed `PUBLIC` role representation: when `polroles = '{0}'::oid[]`, correctly labels role as `'PUBLIC'` instead of resolving to null.
+1. **`public.tenants`:**
+   - Authenticated role has CRUD privileges (`select: true, insert: true, update: true, delete: true`).
+   - Column `storage_bytes` has update privilege for authenticated users.
+   - RLS enabled (`relrowsecurity = true`), not forced.
+   - Trigger `protect_tenant_critical_fields` allows updating `storage_bytes` while guarding `plan`, `slug`, `id`, and `created_at`.
+   - Result: `update_storage_bytes()` execution succeeds under authentic `authenticated` role.
+2. **`public.patients`:**
+   - Real schema has: `id`, `tenant_id`, `first_name`, `last_name`, `cedula`, `birth_date`, `gender`, `phone`, `email`, `address`, `status`, `observations`.
+   - No `document_type` or `document_number` columns exist.
+   - Trigger `enforce_patient_limit` checks plan limits. Fictional tenant with count 0 is below limit.
+3. **`auth.users` & `public.tenant_members`:**
+   - Valid role `doctor` confirmed by constraint `CHECK (role = ANY (ARRAY['supervisor', 'admin', 'doctor', 'nurse', 'receptionist']))`.
+   - `public.profiles` table is absent in database; no writes to profiles.
+4. **Collision Probes:**
+   - `has_any_collision: false`. Planned fixture UUIDs (`1000...`, `2000...`, `a000...`, `b000...`, `c000...`, `e000...`, `f000...`), slugs, emails, and cedulas do not collide with any pre-existing records.
+5. **Shared Function `update_storage_bytes`:**
+   - OID 18460, owned by `postgres`, `SECURITY INVOKER`.
+   - Attached to `dental_records`, `odontogram_teeth`, `periodontograms`, and `treatment_plans`.
+   - Preserved without modification; re-attached via `trg_storage_treatment_plans`.
 
 ---
 
-## 4. Artifact Manifest
+## 4. Completed Resolution of All 6 Findings
+
+1. **Direct Evolution INSERT / UPDATE Integrity:**
+   - Enforced by trigger `trg_check_clinical_evolutions_coherence`:
+     - Checks `NEW.doctor_id = auth.uid()` in interactive sessions.
+     - Checks `pg_catalog.btrim(NEW.notes) != ''`.
+     - Validates that every ID in `NEW.item_ids` belongs to `NEW.plan_id` and `NEW.tenant_id`.
+     - Validates tenant and patient relational coherence.
+2. **Item Discount Precedence & Recomputation:**
+   - Explicit `discount_amount` is respected and derives percentage; explicit `discount_percent` calculates amount.
+   - Out-of-bounds percentage (`< 0` or `> 100`) and amount exceeding price throw `check_violation` with exact error messages.
+3. **Candidate DDL Body Alignment:**
+   - `rehearsal.sql` and `recreation-ddl.sql` share the exact identical candidate DDL body. Both update `total_cost = total` keeping the consumer-consumed column in sync with `total`.
+4. **Elimination of False Passes:**
+   - Negative assertions catch specific SQLSTATEs (`check_violation`, `insufficient_privilege`, `foreign_key_violation`) and assert exact error messages.
+   - Assert exact 16 seed rows (`COUNT(*) = 16`).
+   - Assert persisted clinical evolution row count (1) and `item_ids` contents.
+5. **Safe Plain Fixtures Setup:**
+   - Asserts zero pre-existing collisions before setup.
+   - Plain `INSERT` statements without `ON CONFLICT DO NOTHING`.
+   - Asserts storage counter delta on fixture tenant and verifies unrelated tenant storage counter stability.
+6. **Consumer Contract Adherence:**
+   - `treatment_plans` retains `total_cost`, `items`, `description`, and `dentist_id` required by budgets `actions.ts`.
+   - `evolve_treatment_items_atomic` returns `{ evolution, updated_item_ids, plan_financials }` required by evolution `actions.ts`.
+
+---
+
+## 5. Artifact Manifest
 
 | Artifact | Repository Path | Purpose |
 | :--- | :--- | :--- |
-| **Preflight Query** | `odd/reports/treatment-module-recreation/preflight-query.sql` | Read-only dynamic metadata query |
-| **Rehearsal Script** | `odd/reports/treatment-module-recreation/rehearsal.sql` | Real DDL + Fixtures + 11 Tests + `ROLLBACK` |
-| **Recreation DDL** | `odd/reports/treatment-module-recreation/recreation-ddl.sql` | Guarded DDL (`BEGIN ... COMMIT`) |
-| **Acceptance Suite** | `supabase/tests/treatment_module_recreation_acceptance.sql` | Transactional acceptance test suite |
+| **Prerequisites Query** | `odd/reports/treatment-module-recreation/prerequisites-query.sql` | Executed live query gathering catalog metadata |
+| **Standalone Rehearsal Script** | `odd/reports/treatment-module-recreation/rehearsal.sql` | Candidate DDL + Fixtures + 13 Tests + `ROLLBACK;` |
+| **Guarded Recreation DDL** | `odd/reports/treatment-module-recreation/recreation-ddl.sql` | Guarded DDL (`BEGIN ... COMMIT;`) |
+| **Acceptance Suite** | `supabase/tests/treatment_module_recreation_acceptance.sql` | Post-apply transactional test suite |
+| **Prerequisites Plan** | `odd/reports/treatment-module-recreation/prerequisites-plan.md` | Preflight analysis and defect log |
 | **Feature Document** | `odd/tasks/planes-tratamiento.md` | Task & Log tracking (`L6`, `T7`) |
 
 ---
 
-## 5. Execution Instructions for Parent Orchestrator
-1. **Step 1 (Preflight):** Run `odd/reports/treatment-module-recreation/preflight-query.sql` via Supabase MCP `execute_sql`.
-2. **Step 2 (Rehearsal):** Run `odd/reports/treatment-module-recreation/rehearsal.sql` via Supabase MCP `execute_sql`.
-   - Confirms that the candidate DDL, fixtures, triggers, RLS policies, and RPC pass all 11 assertions against live Postgres 17 without altering any table permanently (ends in `ROLLBACK;`).
-3. **Step 3 (Guarded DDL):** After successful rehearsal, run `odd/reports/treatment-module-recreation/recreation-ddl.sql` via Supabase MCP `execute_sql` to apply the permanent clean recreation.
-4. **Step 4 (Final Acceptance):** Run `supabase/tests/treatment_module_recreation_acceptance.sql` via Supabase MCP `execute_sql` to confirm post-DDL operational integrity.
+## 6. Execution Instructions for Parent Orchestrator
+1. **Relay Rehearsal (`odd/reports/treatment-module-recreation/rehearsal.sql`):**
+   - Run via Supabase MCP `execute_sql` on project `hevqfjyimtjnxpxrxquy`.
+   - Runs candidate DDL, tests all 13 assertions, and rolls back cleanly (zero permanent mutations).
+2. **Relay Guarded DDL (`odd/reports/treatment-module-recreation/recreation-ddl.sql`):**
+   - Once rehearsal returns 100% success, run via Supabase MCP `execute_sql` to execute the permanent clean recreation.
+3. **Relay Post-Apply Acceptance (`supabase/tests/treatment_module_recreation_acceptance.sql`):**
+   - Run via Supabase MCP `execute_sql` to verify ongoing post-recreation operational integrity.

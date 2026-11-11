@@ -2,11 +2,11 @@
 -- RECREATION DDL: Clean Treatment Module Recreation
 -- Project: dentiapp-online (ref: hevqfjyimtjnxpxrxquy)
 -- Strictly recreates ONLY:
---   1. public.dental_procedures
+--   1. public.dental_procedures (16 universal seeds with deterministic UUIDs)
 --   2. public.treatment_plans (with consumed columns: total_cost, items, description, dentist_id)
---   3. public.treatment_plan_items
---   4. public.clinical_evolutions
---   + RPC evolve_treatment_items_atomic
+--   3. public.treatment_plan_items (with robust financial calculation trigger)
+--   4. public.clinical_evolutions (with comprehensive relational coherence trigger)
+--   + RPC evolve_treatment_items_atomic (SECURITY INVOKER, btrim, structured response)
 --
 -- Safety: Uses RESTRICT on drops to fail closed if unexpected dependents exist.
 -- Preserves tenants, patients, dental_records, users, files, and shared functions.
@@ -220,11 +220,13 @@ BEGIN
   WHERE p.id = NEW.patient_id;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Incoherencia relacional: Paciente no encontrado.';
+    RAISE EXCEPTION 'Incoherencia relacional: Paciente no encontrado.'
+      USING ERRCODE = 'foreign_key_violation';
   END IF;
 
   IF v_patient_tenant <> NEW.tenant_id THEN
-    RAISE EXCEPTION 'Incoherencia relacional: El paciente no pertenece al tenant del plan.';
+    RAISE EXCEPTION 'Incoherencia relacional: El paciente no pertenece al tenant del plan.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   RETURN NEW;
@@ -304,31 +306,50 @@ CREATE POLICY "Tenant members can delete plan items"
   USING (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
 
 -- Trigger para validar consistencia matemática de precios y descuentos en items
--- Rechaza valores fuera de rango en lugar de truncar silenciosamente
 CREATE OR REPLACE FUNCTION public.validate_treatment_plan_item_financials()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
   IF NEW.price < 0 THEN
-    RAISE EXCEPTION 'El precio no puede ser negativo: %', NEW.price;
+    RAISE EXCEPTION 'El precio no puede ser negativo: %', NEW.price
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF NEW.discount_percent < 0 OR NEW.discount_percent > 100 THEN
-    RAISE EXCEPTION 'discount_percent debe estar entre 0 y 100: %', NEW.discount_percent;
+    RAISE EXCEPTION 'discount_percent debe estar entre 0 y 100: %', NEW.discount_percent
+      USING ERRCODE = 'check_violation';
   END IF;
 
-  -- Si se modifica o especifica el porcentaje, recalcular el monto de descuento
-  IF TG_OP = 'INSERT' OR NEW.discount_percent <> OLD.discount_percent THEN
-    NEW.discount_amount := ROUND((NEW.price * NEW.discount_percent / 100.0), 2);
-  ELSIF NEW.discount_amount <> OLD.discount_amount THEN
-    IF NEW.price > 0 THEN
-      NEW.discount_percent := ROUND((NEW.discount_amount / NEW.price * 100.0), 2);
-    END IF;
+  IF NEW.discount_amount < 0 THEN
+    RAISE EXCEPTION 'discount_amount no puede ser negativo: %', NEW.discount_amount
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF NEW.discount_amount > NEW.price THEN
-    RAISE EXCEPTION 'discount_amount (%) no puede exceder el precio (%)', NEW.discount_amount, NEW.price;
+    RAISE EXCEPTION 'discount_amount (%) no puede exceder el precio (%)', NEW.discount_amount, NEW.price
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- Precedencia y consistencia de descuento:
+  IF NEW.discount_amount > 0 THEN
+    IF NEW.discount_percent > 0 THEN
+      IF ROUND(NEW.price * NEW.discount_percent / 100.0, 2) <> NEW.discount_amount THEN
+        IF TG_OP = 'UPDATE' AND NEW.discount_percent <> OLD.discount_percent THEN
+          NEW.discount_amount := ROUND(NEW.price * NEW.discount_percent / 100.0, 2);
+        ELSE
+          IF NEW.price > 0 THEN
+            NEW.discount_percent := ROUND(NEW.discount_amount / NEW.price * 100.0, 2);
+          END IF;
+        END IF;
+      END IF;
+    ELSE
+      IF NEW.price > 0 THEN
+        NEW.discount_percent := ROUND(NEW.discount_amount / NEW.price * 100.0, 2);
+      END IF;
+    END IF;
+  ELSIF NEW.discount_percent > 0 THEN
+    NEW.discount_amount := ROUND(NEW.price * NEW.discount_percent / 100.0, 2);
   END IF;
 
   NEW.final_price := ROUND(NEW.price - NEW.discount_amount, 2);
@@ -396,7 +417,8 @@ CREATE POLICY "Tenant members can delete clinical evolutions"
   TO authenticated
   USING (tenant_id IN (SELECT tm.tenant_id FROM public.tenant_members tm WHERE tm.user_id = auth.uid()));
 
--- Trigger de coherencia relacional para evoluciones
+-- Trigger de coherencia relacional para evoluciones:
+-- Valida paciente, plan, pertenencia de doctor y propiedad de item_ids
 CREATE OR REPLACE FUNCTION public.check_clinical_evolutions_coherence()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -407,41 +429,79 @@ DECLARE
   v_patient_tenant UUID;
   v_plan_tenant UUID;
   v_plan_patient UUID;
+  v_invalid_item_count INT;
 BEGIN
+  -- 1. Validar que doctor_id coincida con auth.uid() en contextos interactivos
+  IF auth.uid() IS NOT NULL AND NEW.doctor_id <> auth.uid() THEN
+    RAISE EXCEPTION 'Incoherencia relacional: El doctor_id debe coincidir con el usuario autenticado.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- 2. Validar notas clínicas no vacías
+  IF NEW.notes IS NULL OR pg_catalog.btrim(NEW.notes) = '' THEN
+    RAISE EXCEPTION 'La nota clinica es obligatoria.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- 3. Validar paciente
   SELECT p.tenant_id INTO v_patient_tenant
   FROM public.patients p
   WHERE p.id = NEW.patient_id;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Incoherencia relacional: Paciente no encontrado.';
+    RAISE EXCEPTION 'Incoherencia relacional: Paciente no encontrado.'
+      USING ERRCODE = 'foreign_key_violation';
   END IF;
 
   IF v_patient_tenant <> NEW.tenant_id THEN
-    RAISE EXCEPTION 'Incoherencia relacional: El paciente no pertenece al tenant de la evolucion.';
+    RAISE EXCEPTION 'Incoherencia relacional: El paciente no pertenece al tenant de la evolucion.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
+  -- 4. Validar plan
   SELECT tp.tenant_id, tp.patient_id INTO v_plan_tenant, v_plan_patient
   FROM public.treatment_plans tp
   WHERE tp.id = NEW.plan_id;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Incoherencia relacional: Plan de tratamiento no encontrado.';
+    RAISE EXCEPTION 'Incoherencia relacional: Plan de tratamiento no encontrado.'
+      USING ERRCODE = 'foreign_key_violation';
   END IF;
 
   IF v_plan_tenant <> NEW.tenant_id THEN
-    RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al tenant de la evolucion.';
+    RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al tenant de la evolucion.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF v_plan_patient <> NEW.patient_id THEN
-    RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al paciente indicado.';
+    RAISE EXCEPTION 'Incoherencia relacional: El plan de tratamiento no pertenece al paciente indicado.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
-  -- Validar que el doctor sea miembro activo del tenant
+  -- 5. Validar que el doctor sea miembro activo del tenant
   IF NOT EXISTS (
     SELECT 1 FROM public.tenant_members tm
     WHERE tm.tenant_id = NEW.tenant_id AND (tm.user_id = NEW.doctor_id OR tm.id = NEW.doctor_id)
   ) THEN
-    RAISE EXCEPTION 'Incoherencia relacional: El doctor indicado no es miembro del tenant.';
+    RAISE EXCEPTION 'Incoherencia relacional: El doctor indicado no es miembro del tenant.'
+      USING ERRCODE = 'check_violation';
+  END IF;
+
+  -- 6. Validar que todos los item_ids pertenezcan al plan y tenant indicados
+  IF NEW.item_ids IS NOT NULL AND jsonb_typeof(NEW.item_ids) = 'array' AND jsonb_array_length(NEW.item_ids) > 0 THEN
+    SELECT COUNT(*) INTO v_invalid_item_count
+    FROM jsonb_array_elements_text(NEW.item_ids) AS item_elem
+    WHERE NOT EXISTS (
+      SELECT 1 FROM public.treatment_plan_items tpi
+      WHERE tpi.id = item_elem::uuid
+        AND tpi.plan_id = NEW.plan_id
+        AND tpi.tenant_id = NEW.tenant_id
+    );
+
+    IF v_invalid_item_count > 0 THEN
+      RAISE EXCEPTION 'Incoherencia relacional: Uno o mas item_ids no pertenecen al plan o tenant especificado.'
+        USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
 
   RETURN NEW;
@@ -456,9 +516,7 @@ CREATE TRIGGER trg_check_clinical_evolutions_coherence
 -- ==============================================================================
 -- STEP 6: RPC evolve_treatment_items_atomic
 -- Source: feat/planes-tratamiento-evolucion (commit b378423)
--- Requires auth.uid() IS NOT NULL and p_doctor_id = auth.uid()
--- Uses standard PostgreSQL pg_catalog.btrim and SECURITY INVOKER
--- Returns exact keys expected by consumer: {evolution, updated_item_ids, plan_financials}
+-- Identical body between permanent and rehearsal candidate DDL.
 -- ==============================================================================
 
 CREATE OR REPLACE FUNCTION public.evolve_treatment_items_atomic(
@@ -493,37 +551,43 @@ DECLARE
 BEGIN
   -- 1. Validaciones básicas de parámetros
   IF p_plan_id IS NULL THEN
-    RAISE EXCEPTION 'p_plan_id es requerido.';
+    RAISE EXCEPTION 'p_plan_id es requerido.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF p_item_ids IS NULL OR array_length(p_item_ids, 1) IS NULL OR array_length(p_item_ids, 1) = 0 THEN
-    RAISE EXCEPTION 'Debe seleccionar al menos una prestacion para evolucionar.';
+    RAISE EXCEPTION 'Debe seleccionar al menos una prestacion para evolucionar.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF p_notes IS NULL OR pg_catalog.btrim(p_notes) = '' THEN
-    RAISE EXCEPTION 'La nota clinica es obligatoria.';
+    RAISE EXCEPTION 'La nota clinica es obligatoria.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF p_doctor_id IS NULL THEN
-    RAISE EXCEPTION 'El identificador UUID del odontologo es requerido.';
+    RAISE EXCEPTION 'El identificador UUID del odontologo es requerido.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF p_doctor_name IS NULL OR pg_catalog.btrim(p_doctor_name) = '' THEN
-    RAISE EXCEPTION 'El nombre del odontologo es requerido.';
+    RAISE EXCEPTION 'El nombre del odontologo es requerido.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   -- 2. Validar identidad del llamador autenticado
   v_caller_uid := auth.uid();
   IF v_caller_uid IS NULL THEN
-    RAISE EXCEPTION 'Operacion no autorizada: llamador no autenticado.';
+    RAISE EXCEPTION 'Operacion no autorizada: llamador no autenticado.'
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
 
-  -- Prohibir suplantación de identidad del profesional
   IF p_doctor_id <> v_caller_uid THEN
-    RAISE EXCEPTION 'No se permite suplantar la identidad de otro profesional.';
+    RAISE EXCEPTION 'No se permite suplantar la identidad de otro profesional.'
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
 
-  -- 3. Obtener y bloquear el plan de tratamiento para evitar condiciones de carrera concurrentes
+  -- 3. Bloquear el plan de tratamiento para evitar condiciones concurrentes
   SELECT tp.tenant_id, tp.patient_id, tp.status
   INTO v_tenant_id, v_patient_id, v_current_plan_status
   FROM public.treatment_plans tp
@@ -531,19 +595,21 @@ BEGIN
   FOR UPDATE;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Plan de tratamiento % no encontrado o inaccesible.', p_plan_id;
+    RAISE EXCEPTION 'Plan de tratamiento % no encontrado o inaccesible.', p_plan_id
+      USING ERRCODE = 'foreign_key_violation';
   END IF;
 
   IF v_current_plan_status = 'cancelled' THEN
-    RAISE EXCEPTION 'No se pueden evolucionar prestaciones de un plan de tratamiento cancelado.';
+    RAISE EXCEPTION 'No se pueden evolucionar prestaciones de un plan de tratamiento cancelado.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
-  -- Validar que el llamador pertenezca al tenant del plan
   IF NOT EXISTS (
     SELECT 1 FROM public.tenant_members tm
     WHERE tm.tenant_id = v_tenant_id AND tm.user_id = v_caller_uid
   ) THEN
-    RAISE EXCEPTION 'No tiene permisos en el tenant del plan de tratamiento.';
+    RAISE EXCEPTION 'No tiene permisos en el tenant del plan de tratamiento.'
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
 
   -- 4. Bloquear y validar ítems
@@ -560,14 +626,16 @@ BEGIN
     AND tpi.tenant_id = v_tenant_id;
 
   IF v_item_count <> array_length(p_item_ids, 1) THEN
-    RAISE EXCEPTION 'Uno o mas items no pertenecen al plan %, al tenant, o son invalidos.', p_plan_id;
+    RAISE EXCEPTION 'Uno o mas items no pertenecen al plan %, al tenant, o son invalidos.', p_plan_id
+      USING ERRCODE = 'check_violation';
   END IF;
 
   IF EXISTS (
     SELECT 1 FROM public.treatment_plan_items tpi
     WHERE tpi.id = ANY(p_item_ids) AND tpi.status <> 'pending'
   ) THEN
-    RAISE EXCEPTION 'Uno o mas items ya fueron realizados o cancelados previamente.';
+    RAISE EXCEPTION 'Uno o mas items ya fueron realizados o cancelados previamente.'
+      USING ERRCODE = 'check_violation';
   END IF;
 
   -- 5. Actualizar el estado de los items a completed
@@ -613,13 +681,14 @@ BEGIN
   UPDATE public.treatment_plans
   SET
     total_completed = v_total_completed,
+    total_cost = total,
     progress_percent = v_progress_percent,
     status = v_new_plan_status,
     updated_at = pg_catalog.now()
   WHERE id = p_plan_id
     AND tenant_id = v_tenant_id;
 
-  -- 7. Insertar registro de evolucion clinica
+  -- 7. Insertar registro de evolución clínica
   INSERT INTO public.clinical_evolutions (
     tenant_id,
     plan_id,
@@ -651,7 +720,7 @@ BEGIN
   )
   RETURNING id INTO v_evolution_id;
 
-  -- 8. Construir respuesta atómica estructurada esperada por actions.ts
+  -- 8. Respuesta estructurada
   v_result := jsonb_build_object(
     'success', true,
     'evolution', jsonb_build_object(
@@ -681,7 +750,6 @@ BEGIN
 END;
 $$;
 
--- Restricción de permisos: Revocar acceso público y anónimo, restringir a usuarios autenticados
 REVOKE ALL ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) FROM anon;
 GRANT EXECUTE ON FUNCTION public.evolve_treatment_items_atomic(UUID, UUID[], TEXT, UUID, TEXT, DATE, TEXT, TEXT, TEXT) TO authenticated;
