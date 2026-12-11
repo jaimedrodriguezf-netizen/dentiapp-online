@@ -42,7 +42,8 @@ function formatDate(date: Date): string {
 const statusColors: Record<string, string> = {
   scheduled: 'bg-amber-50 text-amber-800 border-amber-200',
   confirmed: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  in_progress: 'bg-blue-50 text-blue-800 border-blue-200',
+  waiting_room: 'bg-violet-50 text-violet-800 border-violet-200',
+  in_chair: 'bg-blue-50 text-blue-800 border-blue-200',
   completed: 'bg-gray-100 text-gray-600 border-gray-200',
   cancelled: 'bg-rose-50 text-rose-700 border-rose-200 line-through',
   no_show: 'bg-orange-50 text-orange-800 border-orange-200',
@@ -51,7 +52,8 @@ const statusColors: Record<string, string> = {
 const statusBadgeLabels: Record<string, string> = {
   scheduled: 'Pendiente',
   confirmed: 'Confirmado',
-  in_progress: 'En atención',
+  waiting_room: 'En sala de espera',
+  in_chair: 'En atención',
   completed: 'Atendido',
   cancelled: 'Cancelado',
   no_show: 'No asistió',

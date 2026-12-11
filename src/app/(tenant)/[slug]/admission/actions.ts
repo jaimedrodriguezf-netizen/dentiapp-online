@@ -5,6 +5,12 @@ import { redirect } from 'next/navigation'
 import { getCachedTenantId } from '@/lib/tenant/getTenantId'
 import { actionSuccess, actionError } from '@/lib/actions/result'
 import { validatePatientInput, validateAppointmentInput } from '@/lib/validation/patient'
+import {
+  APPOINTMENT_STATUSES,
+  appointmentStatusSchema,
+  canTransition,
+  updateAppointmentStatusInput,
+} from '@/lib/commands/appointments'
 import type { ActionResult } from '@/types/action'
 
 async function getTenantId(slug: string) {
@@ -125,14 +131,46 @@ export async function createAppointment(slug: string, formData: FormData) {
 }
 
 export async function updateAppointmentStatus(slug: string, appointmentId: string, status: string): Promise<ActionResult> {
+  const parsed = updateAppointmentStatusInput.safeParse({ appointmentId, status })
+  if (!parsed.success) {
+    return actionError(
+      `Estado de turno inválido: "${status}". Permitidos: ${APPOINTMENT_STATUSES.join(', ')}`,
+      'INVALID_STATUS',
+    )
+  }
+
   const supabase = await createClient()
   const tenantId = await getTenantId(slug)
   if (!tenantId) return actionError('No tienes una clínica activa', 'TENANT_NOT_FOUND')
 
+  // Se lee el estado actual antes de escribir: sin esto cualquier salto llegaba
+  // a la base y recién ahí fallaba por enum inválido, sin mensaje útil.
+  const { data: current, error: readError } = await supabase
+    .from('appointments')
+    .select('status')
+    .eq('id', parsed.data.appointmentId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (readError) return actionError(readError.message, 'DB_ERROR')
+  if (!current) return actionError('Turno no encontrado', 'NOT_FOUND')
+
+  const from = appointmentStatusSchema.safeParse(current.status)
+  if (!from.success) {
+    return actionError(`Estado actual desconocido: ${current.status}`, 'INVALID_STATUS')
+  }
+
+  if (!canTransition(from.data, parsed.data.status)) {
+    return actionError(
+      `Transición no permitida: ${from.data} -> ${parsed.data.status}`,
+      'INVALID_TRANSITION',
+    )
+  }
+
   const { error } = await supabase
     .from('appointments')
-    .update({ status })
-    .eq('id', appointmentId)
+    .update({ status: parsed.data.status })
+    .eq('id', parsed.data.appointmentId)
     .eq('tenant_id', tenantId)
 
   if (error) return actionError(error.message, 'DB_ERROR')

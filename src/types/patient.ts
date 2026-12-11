@@ -1,5 +1,13 @@
+import type { AppointmentStatus } from '@/lib/commands/appointments'
+
 export type PatientStatus = 'active' | 'in_treatment' | 'inactive' | 'discharged'
-export type AppointmentStatus = 'scheduled' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled' | 'no_show'
+
+/**
+ * Fuente única de verdad: se deriva de la capa de comandos para que el tipo y
+ * el enum de PostgreSQL no puedan volver a desincronizarse (antes esta unión
+ * declaraba `in_progress`, que no existe en la base).
+ */
+export type { AppointmentStatus }
 
 export interface Patient {
   id: string

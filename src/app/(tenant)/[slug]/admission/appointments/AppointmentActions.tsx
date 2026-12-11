@@ -18,12 +18,22 @@ export default function AppointmentActions({ slug, appointmentId, status, date, 
   const router = useRouter()
   const [loading, setLoading] = useState<string | null>(null)
   const [showReschedule, setShowReschedule] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   async function handleStatus(newStatus: string) {
     setLoading(newStatus)
+    setError(null)
     const result = await updateAppointmentStatus(slug, appointmentId, newStatus)
     if (result.success) {
       router.refresh()
+    } else {
+      // Antes se descartaba el resultado fallido: el botón quedaba en no-op
+      // silencioso. Un fallo de transición tiene que verse.
+      setError(
+        'error' in result && result.error
+          ? String(result.error)
+          : 'No se pudo cambiar el estado del turno',
+      )
     }
     setLoading(null)
   }
@@ -32,6 +42,11 @@ export default function AppointmentActions({ slug, appointmentId, status, date, 
 
   return (
     <>
+      {error && (
+        <p role="alert" className="mb-1.5 text-xs font-medium text-rose-600">
+          {error}
+        </p>
+      )}
       <div className="flex gap-2">
         {(status === 'scheduled' || status === 'confirmed') && (
           <>
@@ -43,11 +58,11 @@ export default function AppointmentActions({ slug, appointmentId, status, date, 
               Reprogramar
             </button>
             <button
-              onClick={() => handleStatus('in_progress')}
+              onClick={() => handleStatus('in_chair')}
               disabled={loading !== null}
               className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 transition-colors disabled:opacity-50"
             >
-              {loading === 'in_progress' ? (
+              {loading === 'in_chair' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Check className="w-3.5 h-3.5" />
@@ -56,7 +71,7 @@ export default function AppointmentActions({ slug, appointmentId, status, date, 
             </button>
           </>
         )}
-        {status === 'in_progress' && (
+        {status === 'in_chair' && (
           <button
             onClick={() => handleStatus('completed')}
             disabled={loading !== null}

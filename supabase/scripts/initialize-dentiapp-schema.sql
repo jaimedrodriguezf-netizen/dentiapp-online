@@ -116,6 +116,8 @@ CREATE TYPE public.feedback_status AS ENUM (
 CREATE TYPE public.appointment_status AS ENUM (
   'scheduled',
   'confirmed',
+  'waiting_room',
+  'in_chair',
   'completed',
   'cancelled',
   'no_show'
