@@ -20,11 +20,25 @@ ok()   { PASS=$((PASS+1)); row "$1" "PASS"; }
 bad()  { FAIL=$((FAIL+1)); row "$1" "FAIL — $2"; }
 skip() { SKIP=$((SKIP+1)); row "$1" "SKIP — $2"; }
 
-echo "== 1/8 · estado de git =="
+echo "== 1/8 · estado del árbol =="
+# La comprobación mira el CONTENIDO presente, no la historia de git: el script
+# tiene que servir igual sobre main, en una rama o en un worktree detached.
 BRANCH=$(git branch --show-current)
-NCOMMITS=$(git rev-list --count 6efeeed..HEAD 2>/dev/null || echo 0)
-[ "$BRANCH" = "feat/bloque1-f0" ] && ok "rama feat/bloque1-f0" || bad "rama esperada" "estás en $BRANCH"
-[ "$NCOMMITS" -ge 5 ] && ok "5 commits sobre 6efeeed" || bad "commits" "hay $NCOMMITS"
+case "$BRANCH" in
+  "")          row "  (contexto)" "HEAD detached" ;;
+  *bloque1-f0*) row "  (contexto)" "rama $BRANCH" ;;
+  main)        row "  (contexto)" "rama main" ;;
+  *)           row "  (contexto)" "rama $BRANCH (se verifica contenido igual)" ;;
+esac
+[ -f supabase/migrations/000_baseline.sql ] \
+  && ok "000_baseline.sql presente" || bad "baseline" "falta supabase/migrations/000_baseline.sql"
+if grep -v '^[[:space:]]*--' supabase/migrations/014_*.sql 2>/dev/null | grep -qE "ALTER TYPE"; then
+  bad "014 sin ALTER TYPE" "hay un ALTER TYPE real (no en comentario): producción no tiene ese enum"
+else
+  ok "014 sin ALTER TYPE"
+fi
+[ -f supabase/scripts/verify-schema-health.sql ] \
+  && ok "verify-schema-health.sql presente" || bad "health check" "falta el script"
 
 echo "== 2/8 · typecheck =="
 npx tsc --noEmit >/tmp/vf_tsc.log 2>&1 && ok "tsc --noEmit" || bad "tsc" "ver /tmp/vf_tsc.log"
