@@ -44,3 +44,9 @@ supabase/.temp/
 .pi/
 .mcp.json
 scratch/
+
+# Playwright
+.auth/
+test-results/
+playwright-report/
+blob-report/
