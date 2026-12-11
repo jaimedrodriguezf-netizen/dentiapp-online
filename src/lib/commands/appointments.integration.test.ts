@@ -16,12 +16,24 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out
 }
-const schemaEnum = (() => {
-  const sql = read('supabase/scripts/initialize-dentiapp-schema.sql')
-  const block = sql.slice(sql.indexOf('CREATE TYPE public.appointment_status'))
-  return [...block.slice(block.indexOf('(') + 1, block.indexOf(');')).matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+const migration014 = read('supabase/migrations/014_appointment_status_flow.sql')
+const baselineSql = read('supabase/migrations/000_baseline.sql')
+
+/** Valores entre comillas del CHECK que sigue a `from` (modelo text + CHECK). */
+const checkValues = (sql: string, from: number): string[] => {
+  const start = sql.indexOf('CHECK', from)
+  const end = sql.indexOf(';', start)
+  return [...sql.slice(start, end).matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+}
+const migrationCheck = (() => {
+  const idx = migration014.indexOf('ADD CONSTRAINT appointments_status_check')
+  return idx === -1 ? [] : checkValues(migration014, idx)
 })()
-const migEnum = [...read('supabase/migrations/014_appointment_status_flow.sql').matchAll(/ADD VALUE IF NOT EXISTS '([a-z_]+)'/g)].map((m) => m[1])
+const baselineCheck = (() => {
+  // La baseline pone cada constraint en una sola línea.
+  const line = baselineSql.split('\n').find((l) => l.includes('appointments_status_check'))
+  return line ? [...line.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]) : []
+})()
 
 describe('P1 read-side status maps cover every status', () => {
   const consumers: Record<string, string[]> = {
@@ -87,12 +99,15 @@ describe('P4 UI-reachable transitions permitted / forbidden', () => {
   })
 })
 
-describe('P5 DB enum vs union', () => {
-  it('script + 014 equals union', () => {
-    expect([...new Set([...schemaEnum, ...migEnum])].sort()).toEqual([...APPOINTMENT_STATUSES].sort())
+describe('P5 DB CHECK vs union', () => {
+  it('the 014 CHECK holds exactly the union', () => {
+    expect([...migrationCheck].sort()).toEqual([...APPOINTMENT_STATUSES].sort())
   })
-  it('base script alone (documented drift)', () => {
-    expect([...schemaEnum].sort()).toEqual([...APPOINTMENT_STATUSES].sort())
+  it('the baseline CHECK is the documented pre-014 state', () => {
+    expect([...baselineCheck].sort()).toEqual(
+      ['scheduled', 'confirmed', 'in_progress', 'completed', 'cancelled', 'no_show'].sort(),
+    )
+    expect(migrationCheck).not.toContain('in_progress')
   })
 })
 
@@ -104,13 +119,34 @@ describe('P6 single source of truth', () => {
   })
 })
 
-describe('P7 migration idempotency / tx safety', () => {
-  const sql = read('supabase/migrations/014_appointment_status_flow.sql')
-  it('both ALTERs IF NOT EXISTS, no DML using new values', () => {
-    const alters = sql.match(/ALTER TYPE[^;]+;/g) || []
-    expect(alters).toHaveLength(2)
-    for (const a of alters) expect(a).toContain('IF NOT EXISTS')
-    expect(sql.replace(/--[^\n]*/g, '').replace(/'waiting_room'|'in_chair'/g, '')).not.toMatch(/INSERT|UPDATE|DELETE|DEFAULT/)
+describe('P7 migration 014: text + CHECK idempotency', () => {
+  const sql = migration014
+  const sqlNoComments = sql.replace(/--[^\n]*/g, '')
+  it('no ALTER TYPE anywhere', () => {
+    expect(sqlNoComments).not.toMatch(/ALTER\s+TYPE/i)
+  })
+  it('guards the text model and reports in_progress rows', () => {
+    expect(sql).toMatch(/information_schema\.columns/)
+    expect(sql).toMatch(/udt_name/)
+    expect(sql).toMatch(/RAISE EXCEPTION/)
+    expect(sql).toMatch(/turnos con in_progress/)
+  })
+  it('order is drop -> translate -> add', () => {
+    const drop = sql.indexOf('DROP CONSTRAINT IF EXISTS appointments_status_check')
+    // Ojo: la guardia también menciona `WHERE status = 'in_progress'`; anclamos
+    // en el SET de la traducción para no confundirla con el conteo previo.
+    const update = sql.indexOf("SET status = 'in_chair'")
+    const add = sql.indexOf('ADD CONSTRAINT appointments_status_check')
+    expect(drop).toBeGreaterThan(-1)
+    expect(update).toBeGreaterThan(drop)
+    expect(add).toBeGreaterThan(update)
+  })
+  it('translation is in_progress -> in_chair', () => {
+    expect(sql).toMatch(/SET status = 'in_chair'[\s\S]*?WHERE status = 'in_progress'/)
+  })
+  it('no destructive DML beyond the translation', () => {
+    expect(sqlNoComments.match(/\b(INSERT|DELETE)\b/gi) || []).toHaveLength(0)
+    expect(sqlNoComments.match(/\bUPDATE\s+public\.appointments\b/gi) || []).toHaveLength(1)
   })
 })
 

@@ -11,7 +11,7 @@ Marcá cada casilla con evidencia real (captura, query o log). Una casilla marca
 Runbook completo: `docs/MIGRACION_014_RUNBOOK.md`.
 
 - [ ] `supabase migration list` muestra **014 aplicada** y ninguna migración pendiente por delante.
-- [ ] `SELECT unnest(enum_range(NULL::public.appointment_status))::text;` devuelve **7 estados** con `waiting_room` e `in_chair`.
+- [ ] `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.appointments'::regclass AND conname = 'appointments_status_check';` muestra el CHECK de `appointments.status` (columna `text`) con **7 estados**: `scheduled, confirmed, waiting_room, in_chair, completed, cancelled, no_show` (sin `in_progress`).
 - [ ] `SELECT status, count(*) FROM appointments GROUP BY status;` no muestra ningún valor fuera de los 7.
 - [ ] ⚠️ **Drift de esquema**: `treatment_plans`, `clinical_evolutions`, `dental_procedures`, `icd10_codes` y el RPC `evolve_treatment_items_atomic` se usan en código pero **no tienen migración**. Probalo creando un entorno desde cero: si esas pantallas rompen, está confirmado.
 - [ ] Falta la migración `009` en la secuencia (`001–008, 010–013`). Confirmá si fue intencional o se perdió un archivo.
