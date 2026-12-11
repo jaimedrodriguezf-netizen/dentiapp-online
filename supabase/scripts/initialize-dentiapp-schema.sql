@@ -23,8 +23,15 @@
 -- =====================================================
 -- PARTE 0: LIMPIEZA DE STORAGE
 -- =====================================================
--- Borrar el bucket viejo (con sus policies) para recrearlo privado
-DELETE FROM storage.buckets WHERE id = 'support_screenshots';
+-- El bucket se recrea más abajo con `INSERT ... ON CONFLICT (id) DO UPDATE
+-- SET public = false`, así que borrarlo antes es innecesario.
+--
+-- Además, `DELETE FROM storage.buckets` ya no se puede ejecutar: Supabase
+-- Postgres instala el trigger `storage.protect_delete()`, que aborta cualquier
+-- borrado directo en las tablas de storage:
+--   ERROR: Direct deletion from storage tables is not allowed.
+-- Sin esta nota, el script base falla en la primera sentencia y bloquea
+-- cualquier intento de levantar un entorno desde cero.
 
 -- =====================================================
 -- PARTE 1: DROP DE TODAS LAS TABLAS (orden por FK)
