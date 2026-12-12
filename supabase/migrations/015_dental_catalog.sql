@@ -1,3 +1,16 @@
+-- ============================================================================
+-- Renumerada: 014_dental_catalog.sql -> 015_dental_catalog.sql
+-- ============================================================================
+-- El 014 ya lo ocupa `014_appointment_status_flow.sql`, aplicado en produccion.
+-- Dos archivos con el mismo numero colisionan en
+-- supabase_migrations.schema_migrations, donde `version` es clave primaria.
+--
+-- Esta migracion esta SUPERADA por `000_baseline.sql`: su esquema ya esta en
+-- la base de produccion, asi que en entornos nuevos se marca como aplicada
+-- (supabase migration repair --status applied) y NO se ejecuta. Se conserva
+-- como registro historico del diseno del modulo.
+-- ============================================================================
+
 -- ==========================================================
 -- Migración 014: Catálogo Maestro de Prestaciones Odontológicas con Aranceles
 -- Soporte para reglas clínicas (pieza, caras, sextante, arcada) y precios base
