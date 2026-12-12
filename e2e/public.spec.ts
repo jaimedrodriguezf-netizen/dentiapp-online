@@ -17,12 +17,16 @@ test.describe('público', () => {
     expect(texto.trim().length, 'el body no debería estar vacío').toBeGreaterThan(200)
   })
 
-  test('el login ofrece Google (único método soportado)', async ({ page }) => {
+  test('el login ofrece Google y el formulario por correo', async ({ page }) => {
     const res = await page.goto('/login', { waitUntil: 'domcontentloaded' })
     expect(res?.status()).toBe(200)
     await expect(page.getByText(/Iniciar Sesión/i).first()).toBeVisible()
-    // Si algún día se agrega email/contraseña, este test lo va a marcar.
     await expect(page.getByRole('button', { name: /Google/i }).first()).toBeVisible()
+
+    // El formulario por correo se agregó después del login solo con Google.
+    // Si desaparece, este smoke test lo marca.
+    await expect(page.locator('input[name="email"]')).toBeVisible()
+    await expect(page.locator('input[name="password"]')).toBeVisible()
   })
 
   test('una ruta inexistente no rompe el servidor', async ({ page }) => {
