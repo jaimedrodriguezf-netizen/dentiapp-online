@@ -30,16 +30,22 @@ export default defineConfig({
   },
   projects: [
     {
+      // Genera .auth/user.json a partir de E2E_EMAIL / E2E_PASSWORD.
+      name: 'setup',
+      testMatch: /auth\.setup\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       // No necesita credenciales: sirve como smoke test del deploy.
       name: 'publico',
       testMatch: /public\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
     },
     {
-      // Requiere una sesión capturada con Google.
+      // Requiere una sesión previa (project 'setup' o captura manual).
       name: 'autenticado',
       testMatch: /.*\.spec\.ts/,
-      testIgnore: /public\.spec\.ts/,
+      testIgnore: [/public\.spec\.ts/, /auth\.setup\.ts/],
       use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE },
     },
   ],
