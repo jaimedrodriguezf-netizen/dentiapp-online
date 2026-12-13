@@ -123,8 +123,16 @@ describe('S14 — requirePermission resuelve sesión, membresía y matriz', () =
     expect(state.touched).not.toContain('role_permissions')
   })
 
-  it('supervisor pasa sin fila, igual que DashboardSidebar.hasPermission', async () => {
+  it('supervisor NO evita la matriz: sin fila queda denegado', async () => {
+    // `supervisor` es un rol mas: solo `admin` (responsable del negocio) evita la
+    // matriz. Antes el sidebar lo dejaba pasar y el servidor lo replicaba.
     state.members = [{ id: 'm1', user_id: 'user-1', tenant_id: 'tenant-1', role: 'supervisor' }]
+    expect(await requirePermission('clinica', 'create_form033')).toEqual({ ok: false, status: 403 })
+  })
+
+  it('supervisor pasa cuando la matriz le concede el permiso', async () => {
+    state.members = [{ id: 'm1', user_id: 'user-1', tenant_id: 'tenant-1', role: 'supervisor' }]
+    state.permissions = [permission('supervisor', 'create_form033', true)]
     expect(await requirePermission('clinica', 'create_form033')).toEqual({
       ok: true,
       ctx: expect.objectContaining({ tenantId: 'tenant-1', role: 'supervisor' }),

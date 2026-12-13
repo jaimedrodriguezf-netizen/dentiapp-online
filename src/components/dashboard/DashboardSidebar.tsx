@@ -135,10 +135,11 @@ export default function DashboardSidebar({
   }
 
   const hasPermission = (item: MenuItem): boolean => {
+    // Solo `admin` (responsable del negocio) evita la matriz. `supervisor` es un
+    // rol mas y se rige por los mismos permisos que el resto.
     if (role === 'admin') return true
     if (item.planRequired === 'business' && plan !== 'business') return false
     if (item.roles && !item.roles.includes(role)) return false
-    if (role === 'supervisor') return true
     return permissions[item.permissionKey] === true
   }
 

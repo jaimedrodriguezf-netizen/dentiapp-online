@@ -50,8 +50,11 @@ export const PERMISSION_KEYS = [
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number]
 
-/** Roles que no consultan la matriz. Réplica de `DashboardSidebar.hasPermission`. */
-const MATRIX_BYPASS_ROLES: readonly UserRole[] = ['admin', 'supervisor']
+/** Roles que no consultan la matriz.
+ *  Solo `admin`: es el responsable del negocio. `supervisor` es un rol mas y se
+ *  rige por la matriz igual que doctor, nurse y receptionist. Mantener esta
+ *  lista alineada con `DashboardSidebar.hasPermission`. */
+const MATRIX_BYPASS_ROLES: readonly UserRole[] = ['admin']
 
 const KNOWN_ROLES: readonly UserRole[] = ['admin', 'supervisor', 'doctor', 'nurse', 'receptionist']
 
