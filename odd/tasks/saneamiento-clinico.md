@@ -38,3 +38,29 @@ Requisitos citados de `dentiappv2/odd/tasks/mvp-bloque1.md`. No se agrega ningun
 - **L4** — Decisión del usuario sobre el odontograma: "Hacer F1 completo (T6+T7+T8)".
 - **L5** — Evidencia que sostiene el alcance: la suite completa pasa 250/250 en 36 archivos (34,6 s, exit 0). El bloqueo previo de T13 era el límite de 30 s, no los tests.
 - **L6** — Autorización de escritura: las tres migraciones son aditivas o de policy (ninguna borra datos). Se aplican a la base del entorno desplegado, que es el entorno de pruebas del proyecto (`hevqfjyimtjnxpxrxquy`).
+
+## Entrega
+
+Rama `feat/saneamiento-clinico`. Cinco commits, cada uno una unidad revisable:
+
+| Commit | Unidad | Specs |
+| --- | --- | --- |
+| `3ede11a` | Bloque O del PDF con el profesional real | S9 |
+| `062f198` | Migración 015 + reserva pública por RPC | S1 |
+| `efc2809` | Migración 016 (tablas de enfermería) + este documento | S2, S3, S4 |
+| `7c680f4` | Migración 017 (ciclo de vida + trigger) | S5, S7, S8 |
+| `28a5cb2` | Sincronización del odontograma por diferencia + tests | S6 |
+
+**Slice**: 1.200 líneas autoradas en total, por encima de las ~400 recomendadas
+por unidad. Las unidades quedaron partidas por comportamiento, no por tamaño, y
+los tests viajan con su código (regla de work-unit commits). Al publicar hay que
+elegir la forma de entrega: PR único asumiendo el tamaño, o cadena de PRs con
+los cuatro primeros como base y la sincronización del odontograma aparte.
+
+- **L7** — Aplicado y verificado en la base desplegada: 015 (policies, anon con 0
+  privilegios, RPC probado con insert+rollback y rechazo 23503), 016 (RSL activa,
+  2 policies por tabla, tenant derivado, rechazo 23503), 017 (6 columnas, CHECK,
+  FK, índice, trigger con 42501 en INSERT/UPDATE/DELETE y 23514 en estado inválido).
+- **L8** — Suite completa tras la unidad: 268/268 en 38 archivos, 36,5 s, exit 0.
+  `tsc --noEmit` exit 0. El scratch de RED del escritor (`/tmp/odd-red-aJnhOx`)
+  fue eliminado.
