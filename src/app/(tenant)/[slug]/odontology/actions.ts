@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { parseSessionFeedbacks, SessionFeedback } from './sessionFeedbacksHelpers'
+import { planOdontogramWrites, getDentalRecordLockError, DesiredTooth, StoredToothRow } from './odontogramSync'
 import { getCachedTenantId } from '@/lib/tenant/getTenantId'
 import { logAuditEvent } from '@/lib/audit/logger'
 
@@ -79,6 +80,12 @@ export interface DentalRecordRow {
   therapeutic_plan?: string | null
   treatment?: { text?: string } | string | null
   tenant_id: string
+  status?: 'open' | 'signed_locked' | string | null
+  signed_at?: string | null
+  signed_by?: string | null
+  valid_from?: string | null
+  valid_until?: string | null
+  is_initial_snapshot?: boolean | null
 }
 
 export interface PrescriptionData {
@@ -327,6 +334,21 @@ export async function updateDentalRecord(slug: string, recordId: string, formDat
   const tenantId = await getTenantId(slug)
   if (!tenantId) return { error: 'No tienes una clínica activa' }
 
+  // S8: la evaluacion inicial cerrada no admite ninguna escritura. Se valida
+  // antes de tocar dental_records para no dejar cambios a medias.
+  const { data: existingRecord, error: recordReadError } = await supabase
+    .from('dental_records')
+    .select('status')
+    .eq('id', recordId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (recordReadError) return { error: recordReadError.message }
+  if (!existingRecord) return { error: 'Registro clínico no encontrado' }
+
+  const lockError = getDentalRecordLockError((existingRecord as { status?: string | null }).status)
+  if (lockError) return { error: lockError }
+
   // Parse JSONB fields
   const personalHistoryRaw = formData.get('personal_history') as string
   const familyHistoryRaw = formData.get('family_history') as string
@@ -388,35 +410,78 @@ export async function updateDentalRecord(slug: string, recordId: string, formDat
 
   if (error) return { error: error.message }
 
-  // Save odontogram teeth (delete existing first to clean, then re-insert)
-  await supabase
-    .from('odontogram_teeth')
-    .delete()
-    .eq('dental_record_id', recordId)
-    .eq('tenant_id', tenantId)
-
+  // S6: sincronizar el odontograma por diferencia. Las piezas que no cambiaron
+  // no reciben ninguna escritura, asi que la historia clinica se conserva.
+  // La actualizacion/borrado usan el `id` de la fila existente (no upsert), de
+  // modo que funciona igual si la migracion 017 no pudo crear el indice unico.
   const odontogramTeethRaw = formData.get('odontogram_teeth') as string
   if (odontogramTeethRaw) {
+    let desiredTeeth: DesiredTooth[] | null = null
     try {
       const teeth = JSON.parse(odontogramTeethRaw)
-      if (Array.isArray(teeth) && teeth.length > 0) {
-        const validatedTeeth = teeth
-          .filter((t): t is { tooth_number: number; status: string; surfaces?: Record<string, string> } => 
+      if (Array.isArray(teeth)) {
+        desiredTeeth = teeth
+          .filter((t): t is { tooth_number: number; status: string; surfaces?: Record<string, string> } =>
             t && typeof t === 'object' && 'tooth_number' in t && 'status' in t
           )
           .map((tooth) => ({
-            dental_record_id: recordId,
-            tenant_id: tenantId,
             tooth_number: Number(tooth.tooth_number),
             status: String(tooth.status),
             surfaces: (tooth.surfaces && typeof tooth.surfaces === 'object') ? tooth.surfaces : null,
           }))
-        if (validatedTeeth.length > 0) {
-          await supabase.from('odontogram_teeth').insert(validatedTeeth)
-        }
       }
     } catch (err) {
       console.error('Failed to parse and save odontogram teeth in update', err)
+    }
+
+    // Si el payload no se pudo interpretar, se conservan las piezas existentes.
+    if (desiredTeeth) {
+      const { data: existingTeeth, error: teethReadError } = await supabase
+        .from('odontogram_teeth')
+        .select('id, tooth_number, status, surfaces')
+        .eq('dental_record_id', recordId)
+        .eq('tenant_id', tenantId)
+
+      if (teethReadError) return { error: teethReadError.message }
+
+      const plan = planOdontogramWrites((existingTeeth ?? []) as StoredToothRow[], desiredTeeth)
+
+      if (plan.duplicateRows > 0) {
+        console.warn(
+          `Odontograma con ${plan.duplicateRows} filas duplicadas para la misma pieza en el registro ${recordId}: se conservan y solo se actualiza la primera`
+        )
+      }
+
+      if (plan.toInsert.length > 0) {
+        const { error: insertError } = await supabase.from('odontogram_teeth').insert(
+          plan.toInsert.map((tooth) => ({
+            dental_record_id: recordId,
+            tenant_id: tenantId,
+            tooth_number: tooth.tooth_number,
+            status: tooth.status,
+            surfaces: tooth.surfaces,
+          }))
+        )
+        if (insertError) return { error: insertError.message }
+      }
+
+      for (const tooth of plan.toUpdate) {
+        const { error: updateError } = await supabase
+          .from('odontogram_teeth')
+          .update({ status: tooth.status, surfaces: tooth.surfaces })
+          .eq('id', tooth.id)
+          .eq('tenant_id', tenantId)
+        if (updateError) return { error: updateError.message }
+      }
+
+      for (const toothId of plan.toDelete) {
+        const { error: deleteError } = await supabase
+          .from('odontogram_teeth')
+          .delete()
+          .eq('id', toothId)
+          .eq('tenant_id', tenantId)
+        if (deleteError) return { error: deleteError.message }
+      }
     }
   }
 
