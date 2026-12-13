@@ -1,9 +1,8 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
-import { getCachedTenantId } from '@/lib/tenant/getTenantId'
 import { actionSuccess, actionError } from '@/lib/actions/result'
+import { permissionDeniedMessage, requirePermission } from '@/lib/auth/requirePermission'
 import { validatePatientInput, validateAppointmentInput } from '@/lib/validation/patient'
 import {
   APPOINTMENT_STATUSES,
@@ -13,15 +12,17 @@ import {
 } from '@/lib/commands/appointments'
 import type { ActionResult } from '@/types/action'
 
-async function getTenantId(slug: string) {
-  return getCachedTenantId(slug)
-}
+/**
+ * S14: cada action de admisión exige el permiso de su operación antes de leer o
+ * escribir. El `tenant_id` sale siempre de `requirePermission` (servidor), no
+ * de un parámetro del cliente.
+ */
 
 export async function getPatients(slug: string) {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return []
+  const access = await requirePermission(slug, 'view_patients')
+  if (!access.ok) return []
 
+  const { supabase, tenantId } = access.ctx
   const { data: patients } = await supabase
     .from('patients')
     .select('*')
@@ -32,16 +33,16 @@ export async function getPatients(slug: string) {
 }
 
 export async function createPatient(slug: string, formData: FormData) {
+  const access = await requirePermission(slug, 'create_patient')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
   const rawInput = Object.fromEntries(formData.entries())
   const validation = validatePatientInput(rawInput)
   if (!validation.success) {
     return { error: validation.error }
   }
 
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
-
+  const { supabase, tenantId } = access.ctx
   const { error } = await supabase.from('patients').insert({
     tenant_id: tenantId,
     ...validation.data,
@@ -53,10 +54,10 @@ export async function createPatient(slug: string, formData: FormData) {
 }
 
 export async function getPatient(slug: string, patientId: string) {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return null
+  const access = await requirePermission(slug, 'view_patients')
+  if (!access.ok) return null
 
+  const { supabase, tenantId } = access.ctx
   const { data: patient } = await supabase
     .from('patients')
     .select('*')
@@ -68,16 +69,16 @@ export async function getPatient(slug: string, patientId: string) {
 }
 
 export async function updatePatient(slug: string, patientId: string, formData: FormData) {
+  const access = await requirePermission(slug, 'edit_patient')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
   const rawInput = Object.fromEntries(formData.entries())
   const validation = validatePatientInput(rawInput)
   if (!validation.success) {
     return { error: validation.error }
   }
 
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
-
+  const { supabase, tenantId } = access.ctx
   const { error } = await supabase
     .from('patients')
     .update(validation.data)
@@ -90,10 +91,10 @@ export async function updatePatient(slug: string, patientId: string, formData: F
 }
 
 export async function getAppointments(slug: string, date?: string) {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return []
+  const access = await requirePermission(slug, 'view_appointments')
+  if (!access.ok) return []
 
+  const { supabase, tenantId } = access.ctx
   let query = supabase
     .from('appointments')
     .select('*, patients(first_name, last_name, phone)')
@@ -110,16 +111,16 @@ export async function getAppointments(slug: string, date?: string) {
 }
 
 export async function createAppointment(slug: string, formData: FormData) {
+  const access = await requirePermission(slug, 'create_appointment')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
   const rawInput = Object.fromEntries(formData.entries())
   const validation = validateAppointmentInput(rawInput)
   if (!validation.success) {
     return { error: validation.error }
   }
 
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
-
+  const { supabase, tenantId } = access.ctx
   const { error } = await supabase.from('appointments').insert({
     tenant_id: tenantId,
     ...validation.data,
@@ -131,6 +132,14 @@ export async function createAppointment(slug: string, formData: FormData) {
 }
 
 export async function updateAppointmentStatus(slug: string, appointmentId: string, status: string): Promise<ActionResult> {
+  const access = await requirePermission(slug, 'manage_appointment_status')
+  if (!access.ok) {
+    return actionError(
+      permissionDeniedMessage(access.status),
+      access.status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN',
+    )
+  }
+
   const parsed = updateAppointmentStatusInput.safeParse({ appointmentId, status })
   if (!parsed.success) {
     return actionError(
@@ -139,9 +148,7 @@ export async function updateAppointmentStatus(slug: string, appointmentId: strin
     )
   }
 
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return actionError('No tienes una clínica activa', 'TENANT_NOT_FOUND')
+  const { supabase, tenantId } = access.ctx
 
   // Se lee el estado actual antes de escribir: sin esto cualquier salto llegaba
   // a la base y recién ahí fallaba por enum inválido, sin mensaje útil.

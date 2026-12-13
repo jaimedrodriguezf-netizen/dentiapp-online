@@ -152,3 +152,34 @@ describe('formatProfessionalCode', () => {
     expect(formatProfessionalCode('')).toBe('')
   })
 })
+
+/*
+ * El HTML de la receta se inyecta con innerHTML en PrintContent. Los campos que
+ * escribe el usuario (cantidad, dosis, frecuencia, duracion) tienen que salir
+ * escapados o un valor como `<img src=x onerror=...>` ejecuta script en el
+ * navegador de quien abre la receta.
+ */
+describe('generatePrescriptionHTML — escape de campos del usuario', () => {
+  const record = {
+    patients: { first_name: 'Paciente', last_name: 'Test', cedula: '0102030405' },
+    opening_date: '2026-12-13',
+  } as never
+
+  it('escapa cantidad, dosis, frecuencia y duracion', () => {
+    const html = generatePrescriptionHTML(record, [
+      {
+        medication_name: 'Ibuprofeno',
+        quantity: '<img src=x onerror=alert(1)>',
+        dosage: '<script>alert(2)</script>',
+        frequency: '"><svg onload=alert(3)>',
+        duration: '<b>7 dias</b>',
+      },
+    ])
+
+    expect(html).not.toContain('<img src=x')
+    expect(html).not.toContain('<script>alert(2)')
+    expect(html).not.toContain('<svg onload')
+    expect(html).not.toContain('<b>7 dias</b>')
+    expect(html).toContain('&lt;script&gt;alert(2)')
+  })
+})

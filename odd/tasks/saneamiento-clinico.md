@@ -16,6 +16,17 @@ Requisitos citados de `dentiappv2/odd/tasks/mvp-bloque1.md`. No se agrega ningun
 - **S8 (S19)** — "El odontograma inicial del Formulario 033 queda congelado al cerrarse la evaluación inicial"; "las evoluciones posteriores van al Bloque P"; "al vencer la vigencia se abre un nuevo Formulario 033".
 - **S9 (R5, ya implementado)** — El Bloque O del PDF no puede imprimir datos inventados: ni nombre de profesional ficticio, ni código MSP de relleno, ni firma declarada sin firma registrada.
 
+- **S10 (audit A1)** — Un `supervisor` no puede ascenderse a `admin`: toda mutación de `tenant_members` se filtra por `tenant_id`, el rol asignable se valida contra lista blanca y nadie modifica su propio rol.
+- **S11 (audit A2)** — El módulo de enfermería exige sesión y pertenencia al tenant; el paciente y su registro clínico se resuelven filtrando por `tenant_id`; ningún campo del cliente puede sobrescribir el registro destino.
+- **S12 (audit A5/A6/A9)** — Toda Server Action y Route Handler que escribe o lee datos de un tenant verifica sesión y membresía; las que no tienen llamadores se borran en vez de arreglarse.
+- **S13 (verificación)** — Un script reejecutable comprueba en la base que `anon` no tenga privilegios, que ninguna policy alcance a `public`/`anon`, que RLS cubra las tablas de negocio y que las funciones de trigger no sean invocables directamente.
+
+
+- **S14 (audit 2 / D1)** — La matriz `role_permissions` se aplica **en servidor**: toda Server Action de un módulo con permiso asociado verifica el permiso del rol del llamador antes de leer o escribir. La semántica (incluido el valor por defecto cuando no hay fila) es idéntica a la que ya usa el sidebar, para que la UI y el servidor no puedan divergir. `admin` no requiere consultar la matriz.
+- **S15 (audit 2 / D2)** — El `POST` de recetas valida el permiso del llamador y respeta el congelamiento: no reescribe recetas de un `dental_records` con `status = 'signed_locked'`. Devuelve 409 en ese caso.
+- **S16 (audit 2 / D3)** — La gestión de equipo deja de ser un no-op: `tenant_members` tiene policies de `UPDATE` y `DELETE` que permiten a `admin` (y a `supervisor` sobre miembros que no son `admin`) gestionar el equipo de su propio tenant.
+
+
 ## Tasks
 
 | ID | Tarea | Specs | Ruta |
@@ -29,6 +40,19 @@ Requisitos citados de `dentiappv2/odd/tasks/mvp-bloque1.md`. No se agrega ningun
 | T7 | Trigger que rechaza `UPDATE`/`DELETE` sobre `odontogram_teeth` de un registro `signed_locked` | S7 | inline |
 | T8 | Tests focales de cada regla + suite completa + `tsc` | todas | inline |
 | T9 | Aplicar 015/016/017 a la base desplegada y verificar por SQL | S1-S8 | inline, tras autorización |
+
+| T10 | `settings/actions.ts`: filtrar por `tenant_id`, lista blanca de roles y prohibir el auto-ascenso en `updateMemberRole` / `removeMember` | S10 | inline |
+| T11 | `nursing/actions.ts`: exigir sesión y pertenencia al tenant, filtrar paciente por tenant y dejar de hacer spread del payload | S11 | inline |
+| T12 | `settings/actions.ts`: `requireAuth` en `updateOperatingHours` y `getRolePermissions`; borrar `createConsent` (cero llamadores) | S12 | inline |
+| T13 | `getTeamMembers` restringido a supervisor/admin | S12 | inline |
+| T14 | Route Handler de recetas: `getUser()` + membresía | S12 | inline |
+| T15 | Herramienta de verificación de seguridad reejecutable (`supabase/scripts/verify-security.sql`) | S13 | inline |
+
+
+| T16 | Helper `requirePermission` en servidor + aplicación en las actions de odontología, periodontograma, enfermería y admisión | S14 | inline |
+| T17 | Route Handler de recetas: permiso + `signed_locked` (409) | S15 | inline |
+| T18 | Migración 023: policies `UPDATE`/`DELETE` de `tenant_members` | S16 | parent |
+
 
 ## Log
 

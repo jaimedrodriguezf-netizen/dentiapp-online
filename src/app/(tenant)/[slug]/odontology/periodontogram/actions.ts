@@ -1,25 +1,12 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { SupabaseClient } from '@supabase/supabase-js'
+import {
+  permissionDeniedMessage,
+  requirePermission,
+  requirePermissionForCurrentTenant,
+} from '@/lib/auth/requirePermission'
 import { PeriodontogramData, PeriodontogramRecord } from '@/types/periodontogram'
-
-// Verificar membresía del tenant
-async function getTenantMembership(supabase: SupabaseClient) {
-  const { data: userData } = await supabase.auth.getUser()
-  const user = userData?.user
-  if (!user) throw new Error('Usuario no autenticado')
-
-  const { data: membership } = await supabase
-    .from('tenant_members')
-    .select('tenant_id')
-    .eq('user_id', user.id)
-    .single()
-
-  if (!membership) throw new Error('No tenés membresía para este tenant')
-  return membership.tenant_id
-}
 
 // Guardar o actualizar un periodontograma
 export async function savePeriodontogram(
@@ -31,8 +18,12 @@ export async function savePeriodontogram(
   data: PeriodontogramData,
   periodontogramId?: string
 ) {
-  const supabase = await createClient()
-  const tenantId = await getTenantMembership(supabase)
+  // S14: escribir el periodontograma es escritura clínica del Formulario 033,
+  // el único permiso de escritura del módulo de odontología.
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) throw new Error(permissionDeniedMessage(access.status))
+
+  const { supabase, tenantId } = access.ctx
 
   // Validaciones clínicas básicas en el servidor
   if (!patientId) throw new Error('El paciente es obligatorio')
@@ -94,12 +85,18 @@ export async function savePeriodontogram(
 
 // Obtener periodontogramas de un paciente
 export async function getPeriodontogramsByPatient(patientId: string) {
-  const supabase = await createClient()
+  // S14: lectura del odontograma; la firma no recibe slug, así que el tenant
+  // se resuelve con el header que inyecta el proxy.
+  const access = await requirePermissionForCurrentTenant('view_odontogram')
+  if (!access.ok) return []
+
+  const { supabase, tenantId } = access.ctx
 
   const { data, error } = await supabase
     .from('periodontograms')
     .select('*')
     .eq('patient_id', patientId)
+    .eq('tenant_id', tenantId)
     .order('examination_date', { ascending: false })
 
   if (error) {
@@ -112,8 +109,11 @@ export async function getPeriodontogramsByPatient(patientId: string) {
 
 // Eliminar un periodontograma
 export async function deletePeriodontogram(slug: string, id: string) {
-  const supabase = await createClient()
-  const tenantId = await getTenantMembership(supabase)
+  // S14: borrar el periodontograma es una escritura clínica del Formulario 033.
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) throw new Error(permissionDeniedMessage(access.status))
+
+  const { supabase, tenantId } = access.ctx
 
   const { error } = await supabase
     .from('periodontograms')
