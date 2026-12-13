@@ -5,6 +5,8 @@ import {
   formatIndex,
   esc,
   generatePrescriptionHTML,
+  formatProfessionalName,
+  formatProfessionalCode,
 } from './printHelpers'
 
 /* ─── Tests ─── */
@@ -119,5 +121,34 @@ describe('generatePrescriptionHTML', () => {
     expect(html).toContain('No hay medicamentos recetados')
     expect(html).toContain('Maria')
     expect(html).toContain('—') // Cedula fallback
+  })
+})
+
+/*
+ * Bloque O impreso en un documento medico-legal: un nombre, un codigo MSP o una
+ * firma inventados son falsedad documental. La regla es que el PDF nunca
+ * complete un dato que no conoce: si falta, la linea queda vacia y se firma a mano.
+ */
+describe('formatProfessionalName', () => {
+  it('antepone el titulo al nombre real del profesional', () => {
+    expect(formatProfessionalName('Ana Perez')).toBe('Dr(a). Ana Perez')
+  })
+
+  it('no inventa un nombre cuando no lo conoce', () => {
+    expect(formatProfessionalName(null)).toBe('')
+    expect(formatProfessionalName(undefined)).toBe('')
+    expect(formatProfessionalName('   ')).toBe('')
+  })
+})
+
+describe('formatProfessionalCode', () => {
+  it('devuelve el codigo MSP real', () => {
+    expect(formatProfessionalCode('1712345678')).toBe('1712345678')
+  })
+
+  it('nunca rellena con un codigo ficticio', () => {
+    expect(formatProfessionalCode(null)).not.toBe('MSP-ODON')
+    expect(formatProfessionalCode(null)).toBe('')
+    expect(formatProfessionalCode('')).toBe('')
   })
 })

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Printer } from 'lucide-react'
-import { generatePrescriptionHTML, PrescriptionItem } from './printHelpers'
+import { generatePrescriptionHTML, PrescriptionItem, formatProfessionalName, formatProfessionalCode } from './printHelpers'
 import OdontogramSVG, { ToothData } from '@/components/odontology/OdontogramSVG'
 import { useTenant } from '@/hooks/useTenant'
 import { TreatmentSessionData } from '../../../actions'
@@ -73,6 +73,8 @@ interface PrintContentProps {
   slug: string
   id: string
   type?: string
+  /** Nombre del profesional autenticado; null si no se conoce (se deja en blanco). */
+  professionalName?: string | null
 }
 
 interface Html2PdfOptions {
@@ -128,7 +130,7 @@ function splitName(name: string | null | undefined) {
   }
 }
 
-export default function PrintContent({ record, teeth, prescriptions, sessions, slug, id, type }: PrintContentProps) {
+export default function PrintContent({ record, teeth, prescriptions, sessions, slug, id, type, professionalName }: PrintContentProps) {
   const { tenant } = useTenant()
   const printRef = useRef<HTMLDivElement>(null)
   const isPrescription = type === 'prescription'
@@ -1315,15 +1317,14 @@ export default function PrintContent({ record, teeth, prescriptions, sessions, s
                     {openingTime}
                   </td>
                   <td colSpan={24} className="text-center font-bold text-[8px] py-1 border border-black uppercase truncate">
-                    {tenant?.name ? `Dr(a). Odontólogo — ${tenant.name}` : 'Odontólogo Tratante'}
+                    {formatProfessionalName(professionalName)}
                   </td>
                   <td colSpan={10} className="text-center font-bold text-[8px] py-1 border border-black font-mono">
-                    {((record as Record<string, unknown>).professional_code as string) || 'MSP-ODON'}
+                    {formatProfessionalCode((record as Record<string, unknown>).professional_code as string | null)}
                   </td>
                   <td colSpan={10} className="text-center py-0.5 border border-black">
-                    <div className="h-5 flex items-center justify-center text-[6.5px] font-mono text-gray-500 uppercase">
-                      Firma Registrada
-                    </div>
+                    {/* Sin firma digital registrada el espacio queda libre para la firma manuscrita. */}
+                    <div className="h-5" aria-label="Firma y sello del profesional" />
                   </td>
                 </tr>
               </tbody>
