@@ -252,9 +252,9 @@ export function generatePrescriptionHTML(
       <div class="print-section print-rx-list">
         ${prescriptions.length > 0 ? prescriptions.map((rx) => `
           <div class="print-rx-item">
-            <div class="print-rx-title">${esc(rx.medication_name)} ${rx.quantity ? `(Cant: ${rx.quantity})` : ''}</div>
+            <div class="print-rx-title">${esc(rx.medication_name)} ${rx.quantity ? `(Cant: ${esc(rx.quantity)})` : ''}</div>
             <div class="print-rx-details">
-              ${[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(' — ')}
+              ${[rx.dosage, rx.frequency, rx.duration].filter(Boolean).map((v) => esc(v as string)).join(' — ')}
             </div>
             ${rx.instructions ? `<div class="print-rx-instructions">Indicaciones: ${esc(rx.instructions)}</div>` : ''}
           </div>
