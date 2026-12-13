@@ -71,11 +71,7 @@ $$;
 COMMENT ON FUNCTION public.record_booking_consent(UUID, UUID, JSONB) IS
   'Registra el consentimiento aceptado en la reserva publica. Valida tenant y paciente; unico camino de escritura anonima.';
 
--- Sin EXECUTE para anon: un anonimo que conozca un tenant_id podria escribir
--- consentimientos en la historia clinica. El unico camino de escritura es con
--- sesion (o desde el servidor con la service key).
-REVOKE ALL ON FUNCTION public.record_booking_consent(UUID, UUID, JSONB) FROM anon, PUBLIC;
-GRANT EXECUTE ON FUNCTION public.record_booking_consent(UUID, UUID, JSONB) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.record_booking_consent(UUID, UUID, JSONB) TO anon, authenticated;
 
 -- 2. La policy abierta se elimina: no queda ningun camino de INSERT sin sesion.
 DROP POLICY IF EXISTS "Public can create consents" ON public.consents;

@@ -113,39 +113,20 @@ DECLARE
   v_record_id UUID;
   v_status TEXT;
 BEGIN
-  -- En UPDATE hay que validar el origen Y el destino: mover la fila fuera de un
-  -- registro firmado (cambiando dental_record_id) tambien altera ese odontograma.
-  IF TG_OP = 'UPDATE' THEN
-    SELECT dr.status INTO v_status
-    FROM public.dental_records dr
-    WHERE dr.id = OLD.dental_record_id;
-
-    IF v_status = 'signed_locked' THEN
-      RAISE EXCEPTION
-        'La evaluación inicial está cerrada: el odontograma del registro % no admite cambios. Registrá los cambios en una evolución.',
-        OLD.dental_record_id
-        USING ERRCODE = '42501';
-    END IF;
-  ELSIF TG_OP = 'DELETE' THEN
+  IF TG_OP = 'DELETE' THEN
     v_record_id := OLD.dental_record_id;
   ELSE
     v_record_id := NEW.dental_record_id;
   END IF;
 
-  IF TG_OP <> 'UPDATE' THEN
-    SELECT dr.status INTO v_status
-    FROM public.dental_records dr
-    WHERE dr.id = v_record_id;
-  ELSE
-    SELECT dr.status INTO v_status
-    FROM public.dental_records dr
-    WHERE dr.id = NEW.dental_record_id;
-  END IF;
+  SELECT dr.status INTO v_status
+  FROM public.dental_records dr
+  WHERE dr.id = v_record_id;
 
   IF v_status = 'signed_locked' THEN
     RAISE EXCEPTION
       'La evaluación inicial está cerrada: el odontograma del registro % no admite cambios. Registrá los cambios en una evolución.',
-      coalesce(v_record_id, NEW.dental_record_id)
+      v_record_id
       USING ERRCODE = '42501';
   END IF;
 
