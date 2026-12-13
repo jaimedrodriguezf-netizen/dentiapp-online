@@ -61,20 +61,22 @@ export async function bookAppointment(slug: string, _prevState: unknown, formDat
 
   if (error) return { error: error.message }
 
-  // Record consent if checkbox was checked
+  // El consentimiento del paciente se registra por un RPC acotado y validado.
+  // La reserva publica ya no puede insertar en `consents` directamente: la tabla
+  // guarda documentos clinico-legales y solo la escriben miembros del tenant o
+  // este camino controlado. Si el registro falla, la reserva NO se bloquea: el
+  // paciente firma el consentimiento en clinica.
   if (formData.get('consent') === 'on') {
     const patientId = (data as { patient_id?: string })?.patient_id
-    await supabase.from('consents').insert({
-      tenant_id: tenant.id,
-      patient_id: patientId || null,
-      type: 'data_treatment',
-      metadata: {
-        source: 'booking_form',
+    await supabase.rpc('record_booking_consent', {
+      p_tenant_id: tenant.id,
+      p_patient_id: patientId || null,
+      p_meta: {
         name: formData.get('name') as string,
         phone: formData.get('phone') as string,
-      }
-    }).select('id').single()
-    // Ignore consent insert errors — don't block the booking
+      },
+    })
+    // No se bloquea la reserva por un fallo del consentimiento.
   }
 
   return { success: true, data }
