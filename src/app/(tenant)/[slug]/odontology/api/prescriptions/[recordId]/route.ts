@@ -13,26 +13,58 @@ interface PrescriptionItem {
   quantity: number | null
 }
 
+const unauthorized = () => NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+const forbidden = () => NextResponse.json({ error: 'No autorizado' }, { status: 403 })
+const serverError = () => NextResponse.json({ error: 'No se pudo completar la operación' }, { status: 500 })
+
+/**
+ * S12: el Route Handler no puede confiar sólo en el redirect del proxy. Exige
+ * sesión y membresía al tenant antes de leer o escribir recetas.
+ */
+type AccessDenied = { ok: false; response: NextResponse }
+type AccessGranted = {
+  ok: true
+  supabase: Awaited<ReturnType<typeof createClient>>
+  tenantId: string
+}
+
+async function authorize(slug: string): Promise<AccessDenied | AccessGranted> {
+  const supabase = await createClient()
+
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { ok: false, response: unauthorized() }
+
+  const tenantId = await getTenantId(slug)
+  if (!tenantId) return { ok: false, response: forbidden() }
+
+  const { data: membership } = await supabase
+    .from('tenant_members')
+    .select('id')
+    .eq('user_id', user.id)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (!membership) return { ok: false, response: forbidden() }
+
+  return { ok: true, supabase, tenantId }
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ slug: string; recordId: string }> }
 ) {
   const { slug, recordId } = await params
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
+  const access = await authorize(slug)
+  if (!access.ok) return access.response
 
-  if (!tenantId) {
-    return NextResponse.json({ error: 'No tienes una clínica activa' }, { status: 400 })
-  }
-
-  const { data, error } = await supabase
+  const { data, error } = await access.supabase
     .from('prescriptions')
     .select('*')
     .eq('dental_record_id', recordId)
-    .eq('tenant_id', tenantId)
+    .eq('tenant_id', access.tenantId)
     .order('created_at', { ascending: true })
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return serverError()
   return NextResponse.json(data)
 }
 
@@ -41,12 +73,8 @@ export async function POST(
   { params }: { params: Promise<{ slug: string; recordId: string }> }
 ) {
   const { slug, recordId } = await params
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-
-  if (!tenantId) {
-    return NextResponse.json({ error: 'No tienes una clínica activa' }, { status: 400 })
-  }
+  const access = await authorize(slug)
+  if (!access.ok) return access.response
 
   const { items } = await request.json() as { items: PrescriptionItem[] }
 
@@ -55,25 +83,25 @@ export async function POST(
   }
 
   // Delete existing ones for this record
-  const { error: deleteError } = await supabase
+  const { error: deleteError } = await access.supabase
     .from('prescriptions')
     .delete()
     .eq('dental_record_id', recordId)
-    .eq('tenant_id', tenantId)
+    .eq('tenant_id', access.tenantId)
 
-  if (deleteError) return NextResponse.json({ error: deleteError.message }, { status: 500 })
+  if (deleteError) return serverError()
 
   if (items.length === 0) {
     return NextResponse.json({ success: true })
   }
 
   // Insert new ones with tenant_id
-  const { error: insertError } = await supabase
+  const { error: insertError } = await access.supabase
     .from('prescriptions')
     .insert(
       items.map((item) => ({
         dental_record_id: recordId,
-        tenant_id: tenantId,
+        tenant_id: access.tenantId,
         medication_id: item.medication_id || null,
         medication_name: item.medication_name,
         dosage: item.dosage,
@@ -84,7 +112,7 @@ export async function POST(
       }))
     )
 
-  if (insertError) return NextResponse.json({ error: insertError.message }, { status: 500 })
+  if (insertError) return serverError()
 
   return NextResponse.json({ success: true })
 }

@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { actionSuccess, actionError } from '@/lib/actions/result'
 import type { ActionResult } from '@/types/action'
+import type { UserRole } from '@/types/clinic'
 
 interface TenantInfo {
   id: string
@@ -14,8 +15,16 @@ interface TenantInfo {
 
 interface UserMembership {
   id: string
-  role: 'admin' | 'supervisor' | 'doctor' | 'nurse' | 'receptionist'
+  tenant_id: string
+  role: UserRole
   tenant_plan: 'free' | 'standard' | 'business'
+}
+
+/** Roles asignables: los mismos valores de `tenant_members.role` (src/types/clinic.ts). */
+const ASSIGNABLE_ROLES: readonly UserRole[] = ['admin', 'supervisor', 'doctor', 'nurse', 'receptionist']
+
+function isAssignableRole(value: unknown): value is UserRole {
+  return typeof value === 'string' && (ASSIGNABLE_ROLES as readonly string[]).includes(value)
 }
 
 interface TeamMember {
@@ -71,7 +80,7 @@ async function requireAuth(slug: string): Promise<UserMembership | null> {
 
   const { data: membership } = await supabase
     .from('tenant_members')
-    .select('id, role')
+    .select('id, role, tenant_id')
     .eq('user_id', user.id)
     .eq('tenant_id', tenant.id)
     .single()
@@ -80,7 +89,8 @@ async function requireAuth(slug: string): Promise<UserMembership | null> {
 
   return { 
     id: membership.id, 
-    role: membership.role as UserMembership['role'], 
+    tenant_id: membership.tenant_id as string,
+    role: membership.role as UserRole, 
     tenant_plan: tenant.plan 
   }
 }
@@ -123,7 +133,8 @@ export async function updateClinic(slug: string, formData: FormData) {
 export async function getTeamMembers(slug: string): Promise<TeamMember[]> {
   const supabase = await createClient()
   const membership = await requireAuth(slug)
-  if (!membership) return []
+  // Expone emails y metadatos de todo el equipo: sólo supervisor o admin.
+  if (!membership || (membership.role !== 'admin' && membership.role !== 'supervisor')) return []
 
   const tenant = await getTenantInfo(slug)
   if (!tenant) return []
@@ -146,9 +157,26 @@ export async function updateMemberRole(slug: string, memberId: string, formData:
     return { error: 'El plan actual no permite gestionar equipo. Mejore al plan Business.' }
   }
 
+  const role = formData.get('role')
+  if (!isAssignableRole(role)) {
+    return { error: 'Rol inválido' }
+  }
+
+  if (memberId === membership.id) {
+    return { error: 'No podés modificar tu propio rol' }
+  }
+
+  if (role === 'admin' && membership.role !== 'admin') {
+    return { error: 'Solo un administrador puede asignar el rol de administrador' }
+  }
+
   const supabase = await createClient()
-  const role = formData.get('role') as string
-  const { error } = await supabase.from('tenant_members').update({ role }).eq('id', memberId)
+  const { error } = await supabase
+    .from('tenant_members')
+    .update({ role })
+    .eq('id', memberId)
+    .eq('tenant_id', membership.tenant_id)
+
   if (error) return { error: error.message }
   redirect(`/${slug}/settings/team`)
 }
@@ -163,11 +191,29 @@ export async function removeMember(slug: string, memberId: string) {
     return { error: 'El plan actual no permite gestionar equipo. Mejore al plan Business.' }
   }
 
+  if (memberId === membership.id) {
+    return { error: 'No podés eliminarte a vos mismo' }
+  }
+
   const supabase = await createClient()
+  const { data: target } = await supabase
+    .from('tenant_members')
+    .select('id, role')
+    .eq('id', memberId)
+    .eq('tenant_id', membership.tenant_id)
+    .maybeSingle()
+
+  if (!target) return { error: 'Miembro no encontrado' }
+
+  if (target.role === 'admin' && membership.role !== 'admin') {
+    return { error: 'Solo un administrador puede gestionar a otro administrador' }
+  }
+
   const { error } = await supabase
     .from('tenant_members')
     .delete()
     .eq('id', memberId)
+    .eq('tenant_id', membership.tenant_id)
 
   if (error) return { error: error.message }
   redirect(`/${slug}/settings/team`)
@@ -178,6 +224,9 @@ export async function removeMember(slug: string, memberId: string) {
 // ============================================================
 
 export async function getRolePermissions(slug: string) {
+  const membership = await requireAuth(slug)
+  if (!membership) return []
+
   const supabase = await createClient()
   const tenant = await getTenantInfo(slug)
   if (!tenant) return []
@@ -258,6 +307,11 @@ export async function getOperatingHours(slug: string): Promise<OperatingHour[]> 
 }
 
 export async function updateOperatingHours(slug: string, formData: FormData) {
+  const membership = await requireAuth(slug)
+  if (!membership || membership.role !== 'admin') {
+    return { error: 'No autorizado' }
+  }
+
   const supabase = await createClient()
   const tenant = await getTenantInfo(slug)
   if (!tenant) return { error: 'No tienes una clínica activa' }
@@ -280,31 +334,6 @@ export async function updateOperatingHours(slug: string, formData: FormData) {
   if (error) return { error: error.message }
 
   revalidatePath(`/${slug}/settings/profile`)
-  return { success: true }
-}
-
-// ============================================================
-// CONSENTS
-// ============================================================
-
-export async function createConsent(
-  slug: string,
-  patientId: string | null,
-  type: string = 'data_treatment',
-  metadata?: Record<string, unknown>
-) {
-  const supabase = await createClient()
-  const tenant = await getTenantInfo(slug)
-  if (!tenant) return { error: 'No tienes una clínica activa' }
-
-  const { error } = await supabase.from('consents').insert({
-    tenant_id: tenant.id,
-    patient_id: patientId,
-    type,
-    metadata: metadata || {},
-  })
-
-  if (error) return { error: error.message }
   return { success: true }
 }
 
