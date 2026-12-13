@@ -1,6 +1,10 @@
-import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
-import { getCachedTenantId } from '@/lib/tenant/getTenantId'
+import {
+  permissionDeniedMessage,
+  requirePermission,
+  type PermissionContext,
+  type PermissionKey,
+} from '@/lib/auth/requirePermission'
 
 interface VitalSignsData {
   heart_rate: string | null
@@ -25,7 +29,7 @@ export interface StomatognathicExamData {
   lymph_nodes: string | null
 }
 
-type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>
+type SupabaseServerClient = PermissionContext['supabase']
 
 interface TenantAccess {
   supabase: SupabaseServerClient
@@ -33,30 +37,26 @@ interface TenantAccess {
   userId: string
 }
 
+type TenantAccessResult = ({ ok: true } & TenantAccess) | { ok: false; status: 401 | 403 }
+
 /**
  * S11: toda función de enfermería exige sesión, resuelve el tenant por slug en
  * el servidor y confirma que el usuario pertenece a ese tenant. Nunca se toma
  * el tenant del paciente ni del payload del cliente.
+ *
+ * S14: además exige el permiso del rol del llamador (matriz `role_permissions`)
+ * antes de leer o escribir. La resolución de sesión, membresía y matriz vive en
+ * `requirePermission`; acá solo se aplana al shape que usan estas actions.
  */
-async function requireTenantAccess(slug: string): Promise<TenantAccess | null> {
-  const supabase = await createClient()
+async function requireTenantAccess(
+  slug: string,
+  permissionKey: PermissionKey
+): Promise<TenantAccessResult> {
+  const access = await requirePermission(slug, permissionKey)
+  if (!access.ok) return { ok: false, status: access.status }
 
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return null
-
-  const tenantId = await getCachedTenantId(slug)
-  if (!tenantId) return null
-
-  const { data: membership } = await supabase
-    .from('tenant_members')
-    .select('id')
-    .eq('user_id', user.id)
-    .eq('tenant_id', tenantId)
-    .maybeSingle()
-
-  if (!membership) return null
-
-  return { supabase, tenantId, userId: user.id }
+  const { supabase, tenantId, userId } = access.ctx
+  return { ok: true, supabase, tenantId, userId }
 }
 
 /** Historia clínica del paciente, siempre acotada al tenant de la sesión. */
@@ -79,8 +79,8 @@ function readNoteText(note: string | FormData): string {
 }
 
 export async function getPatients(slug: string) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return []
+  const access = await requireTenantAccess(slug, 'view_nursing')
+  if (!access.ok) return []
 
   const { data } = await access.supabase
     .from('patients')
@@ -91,8 +91,8 @@ export async function getPatients(slug: string) {
 }
 
 export async function getPatient(slug: string, patientId: string) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return null
+  const access = await requireTenantAccess(slug, 'view_nursing')
+  if (!access.ok) return null
 
   const { data } = await access.supabase
     .from('patients')
@@ -104,8 +104,8 @@ export async function getPatient(slug: string, patientId: string) {
 }
 
 export async function getVitalSigns(slug: string, patientId: string) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return []
+  const access = await requireTenantAccess(slug, 'view_nursing')
+  if (!access.ok) return []
 
   const recordId = await findDentalRecordId(access, patientId)
   if (!recordId) return []
@@ -124,8 +124,8 @@ export async function saveVitalSigns(
   patientId: string,
   data: VitalSignsData
 ) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return { error: 'No autorizado' }
+  const access = await requireTenantAccess(slug, 'record_vital_signs')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
 
   const recordId = await findDentalRecordId(access, patientId)
   if (!recordId) return { error: 'No se encontró historia clínica' }
@@ -152,8 +152,8 @@ export async function saveVitalSigns(
 }
 
 export async function getStomatognathicExam(slug: string, patientId: string) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return null
+  const access = await requireTenantAccess(slug, 'view_nursing')
+  if (!access.ok) return null
 
   const recordId = await findDentalRecordId(access, patientId)
   if (!recordId) return null
@@ -172,8 +172,11 @@ export async function saveStomatognathicExam(
   patientId: string,
   data: StomatognathicExamData
 ) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return { error: 'No autorizado' }
+  // El examen estomatognático no tiene permiso propio en la matriz: se exige el
+  // permiso de acceso al módulo de enfermería (view_nursing) en lugar de
+  // inventar una clave nueva.
+  const access = await requireTenantAccess(slug, 'view_nursing')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
 
   const recordId = await findDentalRecordId(access, patientId)
   if (!recordId) return { error: 'No se encontró historia clínica' }
@@ -205,8 +208,8 @@ export async function saveStomatognathicExam(
 }
 
 export async function getNursingNotes(slug: string, patientId: string) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return []
+  const access = await requireTenantAccess(slug, 'nursing_notes')
+  if (!access.ok) return []
 
   const { data } = await access.supabase
     .from('nursing_notes')
@@ -222,8 +225,8 @@ export async function saveNursingNote(
   patientId: string,
   note: string | FormData
 ) {
-  const access = await requireTenantAccess(slug)
-  if (!access) return { error: 'No autorizado' }
+  const access = await requireTenantAccess(slug, 'nursing_notes')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
 
   const content = readNoteText(note)
   if (!content) return { error: 'La nota no puede estar vacía' }

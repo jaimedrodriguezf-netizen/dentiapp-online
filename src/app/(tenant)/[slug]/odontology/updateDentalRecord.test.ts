@@ -10,16 +10,48 @@ type ToothRow = {
   surfaces: Record<string, string> | null
 }
 
-const db: { records: RecordRow[]; teeth: ToothRow[]; calls: string[]; nextId: number } = {
+const db: {
+  records: RecordRow[]
+  teeth: ToothRow[]
+  calls: string[]
+  nextId: number
+  user: { id: string } | null
+  role: string
+  permissionAllowed: boolean
+} = {
   records: [],
   teeth: [],
   calls: [],
   nextId: 1,
+  user: { id: 'user-1' },
+  role: 'doctor',
+  permissionAllowed: true,
 }
 
 function makeClient() {
   return {
+    auth: { getUser: async () => ({ data: { user: db.user } }) },
     from(table: string) {
+      if (table === 'tenant_members') {
+        const membershipQuery = {
+          select: () => membershipQuery,
+          eq: () => membershipQuery,
+          maybeSingle: async () => ({ data: { role: db.role }, error: null }),
+        }
+        return membershipQuery
+      }
+
+      if (table === 'role_permissions') {
+        const permissionQuery = {
+          select: () => permissionQuery,
+          eq: () => permissionQuery,
+          maybeSingle: async () => (
+            { data: db.permissionAllowed ? { is_allowed: true } : null, error: null }
+          ),
+        }
+        return permissionQuery
+      }
+
       const state: {
         op: 'select' | 'insert' | 'update' | 'delete'
         payload?: unknown
@@ -120,6 +152,9 @@ function makeFormData(teeth: unknown) {
 const toothOps = () => db.calls.filter((call) => call !== 'update:dental_records')
 
 beforeEach(() => {
+  db.user = { id: 'user-1' }
+  db.role = 'doctor'
+  db.permissionAllowed = true
   db.records = [{ id: 'rec-1', tenant_id: 'tenant-1', status: 'open' }]
   db.teeth = [
     { id: 'tooth-1', dental_record_id: 'rec-1', tenant_id: 'tenant-1', tooth_number: 11, status: 'caries', surfaces: null },

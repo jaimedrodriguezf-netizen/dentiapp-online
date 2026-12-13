@@ -22,6 +22,11 @@ Requisitos citados de `dentiappv2/odd/tasks/mvp-bloque1.md`. No se agrega ningun
 - **S13 (verificación)** — Un script reejecutable comprueba en la base que `anon` no tenga privilegios, que ninguna policy alcance a `public`/`anon`, que RLS cubra las tablas de negocio y que las funciones de trigger no sean invocables directamente.
 
 
+- **S14 (audit 2 / D1)** — La matriz `role_permissions` se aplica **en servidor**: toda Server Action de un módulo con permiso asociado verifica el permiso del rol del llamador antes de leer o escribir. La semántica (incluido el valor por defecto cuando no hay fila) es idéntica a la que ya usa el sidebar, para que la UI y el servidor no puedan divergir. `admin` no requiere consultar la matriz.
+- **S15 (audit 2 / D2)** — El `POST` de recetas valida el permiso del llamador y respeta el congelamiento: no reescribe recetas de un `dental_records` con `status = 'signed_locked'`. Devuelve 409 en ese caso.
+- **S16 (audit 2 / D3)** — La gestión de equipo deja de ser un no-op: `tenant_members` tiene policies de `UPDATE` y `DELETE` que permiten a `admin` (y a `supervisor` sobre miembros que no son `admin`) gestionar el equipo de su propio tenant.
+
+
 ## Tasks
 
 | ID | Tarea | Specs | Ruta |
@@ -42,6 +47,11 @@ Requisitos citados de `dentiappv2/odd/tasks/mvp-bloque1.md`. No se agrega ningun
 | T13 | `getTeamMembers` restringido a supervisor/admin | S12 | inline |
 | T14 | Route Handler de recetas: `getUser()` + membresía | S12 | inline |
 | T15 | Herramienta de verificación de seguridad reejecutable (`supabase/scripts/verify-security.sql`) | S13 | inline |
+
+
+| T16 | Helper `requirePermission` en servidor + aplicación en las actions de odontología, periodontograma, enfermería y admisión | S14 | inline |
+| T17 | Route Handler de recetas: permiso + `signed_locked` (409) | S15 | inline |
+| T18 | Migración 023: policies `UPDATE`/`DELETE` de `tenant_members` | S16 | parent |
 
 
 ## Log

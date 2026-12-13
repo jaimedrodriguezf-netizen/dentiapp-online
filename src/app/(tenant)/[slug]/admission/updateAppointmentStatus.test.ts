@@ -1,12 +1,39 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 type Row = { id: string; tenant_id: string; status: string }
-const db: { rows: Row[]; updates: Array<{ id: string; status: string }> } = { rows: [], updates: [] }
+const db: {
+  rows: Row[]
+  updates: Array<{ id: string; status: string }>
+  user: { id: string } | null
+  role: string
+  permissionAllowed: boolean
+} = { rows: [], updates: [], user: { id: 'user-1' }, role: 'doctor', permissionAllowed: true }
 
 function makeClient() {
   const filters: Record<string, string> = {}
   return {
+    auth: { getUser: async () => ({ data: { user: db.user } }) },
     from(table: string) {
+      if (table === 'tenant_members') {
+        const membershipQuery = {
+          select: () => membershipQuery,
+          eq: () => membershipQuery,
+          maybeSingle: async () => ({ data: { role: db.role }, error: null }),
+        }
+        return membershipQuery
+      }
+
+      if (table === 'role_permissions') {
+        const permissionQuery = {
+          select: () => permissionQuery,
+          eq: () => permissionQuery,
+          maybeSingle: async () => (
+            { data: db.permissionAllowed ? { is_allowed: true } : null, error: null }
+          ),
+        }
+        return permissionQuery
+      }
+
       if (table !== 'appointments') throw new Error(`unexpected table ${table}`)
       return {
         select(_c: string) {
@@ -44,6 +71,9 @@ const id1 = '11111111-1111-4111-8111-111111111111'
 const uuid2 = '22222222-2222-4222-8222-222222222222'
 
 beforeEach(() => {
+  db.user = { id: 'user-1' }
+  db.role = 'doctor'
+  db.permissionAllowed = true
   db.rows = [{ id: id1, tenant_id: 'tenant-1', status: 'scheduled' }]
   db.updates = []
 })

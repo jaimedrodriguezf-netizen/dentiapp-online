@@ -6,6 +6,7 @@ const state: {
   user: { id: string; email: string } | null
   tenantId: string | null
   members: Row[]
+  permissions: Row[]
   patients: Row[]
   records: Row[]
   vitalSigns: Row[]
@@ -16,6 +17,7 @@ const state: {
   user: null,
   tenantId: 'tenant-1',
   members: [],
+  permissions: [],
   patients: [],
   records: [],
   vitalSigns: [],
@@ -27,6 +29,7 @@ const state: {
 function rowsFor(table: string): Row[] {
   switch (table) {
     case 'tenant_members': return state.members
+    case 'role_permissions': return state.permissions
     case 'patients': return state.patients
     case 'dental_records': return state.records
     case 'vital_signs': return state.vitalSigns
@@ -99,6 +102,12 @@ beforeEach(() => {
   state.user = { id: 'user-1', email: 'nurse@denti.app' }
   state.tenantId = 'tenant-1'
   state.members = [{ id: 'm1', user_id: 'user-1', tenant_id: 'tenant-1', role: 'nurse' }]
+  // S14: el rol nurse necesita sus permisos para operar el módulo.
+  state.permissions = [
+    { tenant_id: 'tenant-1', role: 'nurse', permission_key: 'view_nursing', is_allowed: true },
+    { tenant_id: 'tenant-1', role: 'nurse', permission_key: 'record_vital_signs', is_allowed: true },
+    { tenant_id: 'tenant-1', role: 'nurse', permission_key: 'nursing_notes', is_allowed: true },
+  ]
   state.patients = [
     { id: 'patient-own', tenant_id: 'tenant-1', first_name: 'Ana', last_name: 'Propia', cedula: '1' },
     { id: 'patient-other', tenant_id: 'tenant-2', first_name: 'Beto', last_name: 'Ajena', cedula: '2' },
