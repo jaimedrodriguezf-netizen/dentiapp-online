@@ -5,6 +5,8 @@ import {
   formatIndex,
   esc,
   generatePrescriptionHTML,
+  formatProfessionalName,
+  formatProfessionalCode,
 } from './printHelpers'
 
 /* ─── Tests ─── */
@@ -119,5 +121,65 @@ describe('generatePrescriptionHTML', () => {
     expect(html).toContain('No hay medicamentos recetados')
     expect(html).toContain('Maria')
     expect(html).toContain('—') // Cedula fallback
+  })
+})
+
+/*
+ * Bloque O impreso en un documento medico-legal: un nombre, un codigo MSP o una
+ * firma inventados son falsedad documental. La regla es que el PDF nunca
+ * complete un dato que no conoce: si falta, la linea queda vacia y se firma a mano.
+ */
+describe('formatProfessionalName', () => {
+  it('antepone el titulo al nombre real del profesional', () => {
+    expect(formatProfessionalName('Ana Perez')).toBe('Dr(a). Ana Perez')
+  })
+
+  it('no inventa un nombre cuando no lo conoce', () => {
+    expect(formatProfessionalName(null)).toBe('')
+    expect(formatProfessionalName(undefined)).toBe('')
+    expect(formatProfessionalName('   ')).toBe('')
+  })
+})
+
+describe('formatProfessionalCode', () => {
+  it('devuelve el codigo MSP real', () => {
+    expect(formatProfessionalCode('1712345678')).toBe('1712345678')
+  })
+
+  it('nunca rellena con un codigo ficticio', () => {
+    expect(formatProfessionalCode(null)).not.toBe('MSP-ODON')
+    expect(formatProfessionalCode(null)).toBe('')
+    expect(formatProfessionalCode('')).toBe('')
+  })
+})
+
+/*
+ * El HTML de la receta se inyecta con innerHTML en PrintContent. Los campos que
+ * escribe el usuario (cantidad, dosis, frecuencia, duracion) tienen que salir
+ * escapados o un valor como `<img src=x onerror=...>` ejecuta script en el
+ * navegador de quien abre la receta.
+ */
+describe('generatePrescriptionHTML — escape de campos del usuario', () => {
+  const record = {
+    patients: { first_name: 'Paciente', last_name: 'Test', cedula: '0102030405' },
+    opening_date: '2026-12-13',
+  } as never
+
+  it('escapa cantidad, dosis, frecuencia y duracion', () => {
+    const html = generatePrescriptionHTML(record, [
+      {
+        medication_name: 'Ibuprofeno',
+        quantity: '<img src=x onerror=alert(1)>',
+        dosage: '<script>alert(2)</script>',
+        frequency: '"><svg onload=alert(3)>',
+        duration: '<b>7 dias</b>',
+      },
+    ])
+
+    expect(html).not.toContain('<img src=x')
+    expect(html).not.toContain('<script>alert(2)')
+    expect(html).not.toContain('<svg onload')
+    expect(html).not.toContain('<b>7 dias</b>')
+    expect(html).toContain('&lt;script&gt;alert(2)')
   })
 })

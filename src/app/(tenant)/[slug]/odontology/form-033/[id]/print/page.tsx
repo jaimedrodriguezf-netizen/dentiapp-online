@@ -1,4 +1,5 @@
 import { getDentalRecord, getOdontogramTeeth, getPrescriptions, getTreatmentSessions } from '../../../actions'
+import { createClient } from '@/lib/supabase/server'
 import PrintContent, { DentalRecord } from './PrintContent'
 
 interface Props {
@@ -17,6 +18,13 @@ export default async function PrintForm033Page({ params, searchParams }: Props) 
     getTreatmentSessions(slug, id),
   ])
 
+  // Bloque O: el documento debe identificar al profesional que lo emite, no a la
+  // clinica. Si la sesion no trae nombre, se imprime en blanco (se firma a mano).
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  const metadata = (user?.user_metadata ?? {}) as { full_name?: string; name?: string }
+  const professionalName = metadata.full_name ?? metadata.name ?? null
+
   if (!record) {
     return (
       <div className="text-center py-16">
@@ -34,6 +42,7 @@ export default async function PrintForm033Page({ params, searchParams }: Props) 
       slug={slug}
       id={id}
       type={type}
+      professionalName={professionalName}
     />
   )
 }

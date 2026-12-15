@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { APPOINTMENT_STATUSES } from '@/lib/commands/appointments'
 
 // Status config used by StatusBadge
 const statusConfig: Record<string, { label: string; color: string; bg: string }> = {
@@ -69,28 +70,18 @@ describe('Patient Form — Required Fields', () => {
 
 // Appointment statuses
 describe('Appointment Statuses', () => {
-  const appointmentStatuses = ['scheduled', 'confirmed', 'in_progress', 'completed', 'cancelled', 'no_show']
+  const appointmentStatuses = [...APPOINTMENT_STATUSES]
 
-  it('has 6 statuses', () => {
-    expect(appointmentStatuses).toHaveLength(6)
+  it('usa la lista canónica de la capa de comandos (7 estados)', () => {
+    expect(appointmentStatuses).toHaveLength(7)
+    expect(appointmentStatuses).not.toContain('in_progress')
   })
 
-  it('can transition from scheduled/confirmed to in_progress', () => {
-    const canStart = (status: string) => status === 'scheduled' || status === 'confirmed'
-    expect(canStart('scheduled')).toBe(true)
-    expect(canStart('confirmed')).toBe(true)
-    expect(canStart('in_progress')).toBe(false)
-    expect(canStart('completed')).toBe(false)
-  })
-
-  it('can reschedule only scheduled and confirmed', () => {
-    const canReschedule = (status: string) => status === 'scheduled' || status === 'confirmed'
-    expect(canReschedule('scheduled')).toBe(true)
-    expect(canReschedule('confirmed')).toBe(true)
-    expect(canReschedule('in_progress')).toBe(false)
-    expect(canReschedule('completed')).toBe(false)
-    expect(canReschedule('cancelled')).toBe(false)
-  })
+  // Las pruebas de `canStart`/`canReschedule` que vivían acá afirmaban lambdas
+  // locales, no código de producción: pasaban aunque la UI cambiara. El
+  // comportamiento real (payload de cada botón y gate por estado) lo cubre
+  // ahora `appointments/AppointmentActions.test.tsx`, que renderiza el
+  // componente y verifica qué acción dispara cada botón.
 })
 
 // Consent record structure

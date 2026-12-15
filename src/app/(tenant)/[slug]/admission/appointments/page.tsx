@@ -27,7 +27,8 @@ interface AppointmentWithPatient {
 const statusLabels: Record<string, { label: string; color: string; bg: string; border: string }> = {
   scheduled: { label: 'Pendiente', color: 'text-amber-800', bg: 'bg-amber-50', border: 'border-amber-200' },
   confirmed: { label: 'Confirmado', color: 'text-emerald-800', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-  in_progress: { label: 'En atención', color: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200' },
+  waiting_room: { label: 'En sala de espera', color: 'text-violet-800', bg: 'bg-violet-50', border: 'border-violet-200' },
+  in_chair: { label: 'En atención', color: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200' },
   completed: { label: 'Atendido', color: 'text-gray-700', bg: 'bg-gray-100', border: 'border-gray-200' },
   cancelled: { label: 'Cancelado', color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-200' },
   no_show: { label: 'No asistió', color: 'text-orange-800', bg: 'bg-orange-50', border: 'border-orange-200' },

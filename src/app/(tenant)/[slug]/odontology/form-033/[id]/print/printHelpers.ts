@@ -140,6 +140,25 @@ export function esc(text: string | number | null | undefined): string {
     .replace(/'/g, '&#039;')
 }
 
+/**
+ * Nombre del profesional para el Bloque O del Formulario 033.
+ *
+ * Un documento medico-legal no se completa con datos inventados: si el nombre
+ * no se conoce, la linea queda vacia para que se firme y se escriba a mano.
+ */
+export function formatProfessionalName(name: string | null | undefined): string {
+  const clean = (name ?? '').trim()
+  return clean ? `Dr(a). ${clean}` : ''
+}
+
+/**
+ * Codigo / cedula MSP del profesional. Nunca inventa un valor de relleno: un
+ * codigo ficticio impreso parece una credencial verificada y no lo es.
+ */
+export function formatProfessionalCode(code: string | null | undefined): string {
+  return (code ?? '').trim()
+}
+
 export interface PrescriptionItem {
   medication_name: string
   quantity?: number | string | null
@@ -233,9 +252,9 @@ export function generatePrescriptionHTML(
       <div class="print-section print-rx-list">
         ${prescriptions.length > 0 ? prescriptions.map((rx) => `
           <div class="print-rx-item">
-            <div class="print-rx-title">${esc(rx.medication_name)} ${rx.quantity ? `(Cant: ${rx.quantity})` : ''}</div>
+            <div class="print-rx-title">${esc(rx.medication_name)} ${rx.quantity ? `(Cant: ${esc(rx.quantity)})` : ''}</div>
             <div class="print-rx-details">
-              ${[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(' — ')}
+              ${[rx.dosage, rx.frequency, rx.duration].filter(Boolean).map((v) => esc(v as string)).join(' — ')}
             </div>
             ${rx.instructions ? `<div class="print-rx-instructions">Indicaciones: ${esc(rx.instructions)}</div>` : ''}
           </div>

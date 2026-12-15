@@ -1,10 +1,10 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import { parseSessionFeedbacks, SessionFeedback } from './sessionFeedbacksHelpers'
-import { getCachedTenantId } from '@/lib/tenant/getTenantId'
+import { planOdontogramWrites, getDentalRecordLockError, DesiredTooth, StoredToothRow } from './odontogramSync'
 import { logAuditEvent } from '@/lib/audit/logger'
+import { permissionDeniedMessage, requirePermission } from '@/lib/auth/requirePermission'
 
 export interface PatientRow {
   id: string
@@ -79,6 +79,12 @@ export interface DentalRecordRow {
   therapeutic_plan?: string | null
   treatment?: { text?: string } | string | null
   tenant_id: string
+  status?: 'open' | 'signed_locked' | string | null
+  signed_at?: string | null
+  signed_by?: string | null
+  valid_from?: string | null
+  valid_until?: string | null
+  is_initial_snapshot?: boolean | null
 }
 
 export interface PrescriptionData {
@@ -113,15 +119,12 @@ export interface TreatmentSessionData {
   dental_record_id: string
 }
 
-export async function getTenantId(slug: string) {
-  return getCachedTenantId(slug)
-}
-
 export async function getPatient(slug: string, patientId: string): Promise<PatientRow | null> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return null
+  // S14: lectura del módulo de odontología.
+  const access = await requirePermission(slug, 'view_odontology')
+  if (!access.ok) return null
 
+  const { supabase, tenantId } = access.ctx
   const { data: patient } = await supabase
     .from('patients')
     .select('*')
@@ -133,10 +136,11 @@ export async function getPatient(slug: string, patientId: string): Promise<Patie
 }
 
 export async function getDentalRecords(slug: string, patientId: string): Promise<DentalRecordRow[]> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return []
+  // S14: lectura del registro clínico (Formulario 033).
+  const access = await requirePermission(slug, 'view_odontology')
+  if (!access.ok) return []
 
+  const { supabase, tenantId } = access.ctx
   const { data: records } = await supabase
     .from('dental_records')
     .select('*')
@@ -148,10 +152,11 @@ export async function getDentalRecords(slug: string, patientId: string): Promise
 }
 
 export async function getDentalRecord(slug: string, recordId: string): Promise<DentalRecordRow | null> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return null
+  // S14: lectura del registro clínico (Formulario 033).
+  const access = await requirePermission(slug, 'view_odontology')
+  if (!access.ok) return null
 
+  const { supabase, tenantId } = access.ctx
   const { data: record } = await supabase
     .from('dental_records')
     .select('*, patients(first_name, last_name, cedula, birth_date, gender, phone, address)')
@@ -163,9 +168,12 @@ export async function getDentalRecord(slug: string, recordId: string): Promise<D
 }
 
 export async function createDentalRecord(slug: string, patientId: string, formData: FormData): Promise<{ error: string } | void> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
+  // S14: crear el Formulario 033 exige create_form033. El tenant sale del
+  // servidor, nunca de un parámetro del cliente.
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
+  const { supabase, tenantId } = access.ctx
 
   // Parse JSONB fields
   const personalHistoryRaw = formData.get('personal_history') as string
@@ -323,9 +331,26 @@ export async function createDentalRecord(slug: string, patientId: string, formDa
 }
 
 export async function updateDentalRecord(slug: string, recordId: string, formData: FormData): Promise<{ error: string } | void> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
+  // S14: modificar el Formulario 033 exige create_form033.
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
+  const { supabase, tenantId } = access.ctx
+
+  // S8: la evaluacion inicial cerrada no admite ninguna escritura. Se valida
+  // antes de tocar dental_records para no dejar cambios a medias.
+  const { data: existingRecord, error: recordReadError } = await supabase
+    .from('dental_records')
+    .select('status')
+    .eq('id', recordId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (recordReadError) return { error: recordReadError.message }
+  if (!existingRecord) return { error: 'Registro clínico no encontrado' }
+
+  const lockError = getDentalRecordLockError((existingRecord as { status?: string | null }).status)
+  if (lockError) return { error: lockError }
 
   // Parse JSONB fields
   const personalHistoryRaw = formData.get('personal_history') as string
@@ -388,35 +413,78 @@ export async function updateDentalRecord(slug: string, recordId: string, formDat
 
   if (error) return { error: error.message }
 
-  // Save odontogram teeth (delete existing first to clean, then re-insert)
-  await supabase
-    .from('odontogram_teeth')
-    .delete()
-    .eq('dental_record_id', recordId)
-    .eq('tenant_id', tenantId)
-
+  // S6: sincronizar el odontograma por diferencia. Las piezas que no cambiaron
+  // no reciben ninguna escritura, asi que la historia clinica se conserva.
+  // La actualizacion/borrado usan el `id` de la fila existente (no upsert), de
+  // modo que funciona igual si la migracion 017 no pudo crear el indice unico.
   const odontogramTeethRaw = formData.get('odontogram_teeth') as string
   if (odontogramTeethRaw) {
+    let desiredTeeth: DesiredTooth[] | null = null
     try {
       const teeth = JSON.parse(odontogramTeethRaw)
-      if (Array.isArray(teeth) && teeth.length > 0) {
-        const validatedTeeth = teeth
-          .filter((t): t is { tooth_number: number; status: string; surfaces?: Record<string, string> } => 
+      if (Array.isArray(teeth)) {
+        desiredTeeth = teeth
+          .filter((t): t is { tooth_number: number; status: string; surfaces?: Record<string, string> } =>
             t && typeof t === 'object' && 'tooth_number' in t && 'status' in t
           )
           .map((tooth) => ({
-            dental_record_id: recordId,
-            tenant_id: tenantId,
             tooth_number: Number(tooth.tooth_number),
             status: String(tooth.status),
             surfaces: (tooth.surfaces && typeof tooth.surfaces === 'object') ? tooth.surfaces : null,
           }))
-        if (validatedTeeth.length > 0) {
-          await supabase.from('odontogram_teeth').insert(validatedTeeth)
-        }
       }
     } catch (err) {
       console.error('Failed to parse and save odontogram teeth in update', err)
+    }
+
+    // Si el payload no se pudo interpretar, se conservan las piezas existentes.
+    if (desiredTeeth) {
+      const { data: existingTeeth, error: teethReadError } = await supabase
+        .from('odontogram_teeth')
+        .select('id, tooth_number, status, surfaces')
+        .eq('dental_record_id', recordId)
+        .eq('tenant_id', tenantId)
+
+      if (teethReadError) return { error: teethReadError.message }
+
+      const plan = planOdontogramWrites((existingTeeth ?? []) as StoredToothRow[], desiredTeeth)
+
+      if (plan.duplicateRows > 0) {
+        console.warn(
+          `Odontograma con ${plan.duplicateRows} filas duplicadas para la misma pieza en el registro ${recordId}: se conservan y solo se actualiza la primera`
+        )
+      }
+
+      if (plan.toInsert.length > 0) {
+        const { error: insertError } = await supabase.from('odontogram_teeth').insert(
+          plan.toInsert.map((tooth) => ({
+            dental_record_id: recordId,
+            tenant_id: tenantId,
+            tooth_number: tooth.tooth_number,
+            status: tooth.status,
+            surfaces: tooth.surfaces,
+          }))
+        )
+        if (insertError) return { error: insertError.message }
+      }
+
+      for (const tooth of plan.toUpdate) {
+        const { error: updateError } = await supabase
+          .from('odontogram_teeth')
+          .update({ status: tooth.status, surfaces: tooth.surfaces })
+          .eq('id', tooth.id)
+          .eq('tenant_id', tenantId)
+        if (updateError) return { error: updateError.message }
+      }
+
+      for (const toothId of plan.toDelete) {
+        const { error: deleteError } = await supabase
+          .from('odontogram_teeth')
+          .delete()
+          .eq('id', toothId)
+          .eq('tenant_id', tenantId)
+        if (deleteError) return { error: deleteError.message }
+      }
     }
   }
 
@@ -577,10 +645,11 @@ function buildIndex(formData: FormData, prefix: 'cpod' | 'ceod') {
 /* ───────── Treatment Sessions ───────── */
 
 export async function getTreatmentSessions(slug: string, recordId: string): Promise<TreatmentSessionData[]> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return []
+  // S14: lectura del registro clínico (Formulario 033).
+  const access = await requirePermission(slug, 'view_odontology')
+  if (!access.ok) return []
 
+  const { supabase } = access.ctx
   const { data } = await supabase
     .from('treatment_sessions')
     .select('*')
@@ -602,10 +671,12 @@ export async function addTreatmentSession(
     signature?: string
   }
 ): Promise<{ error: string } | { success: true }> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
+  // S14: la sesión de tratamiento es contenido del Formulario 033, así que la
+  // escritura usa el permiso de escritura del módulo (no hay permiso propio).
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
 
+  const { supabase } = access.ctx
   const { error } = await supabase.from('treatment_sessions').insert({
     dental_record_id: recordId,
     session_number: sessionData.session_number,
@@ -623,10 +694,11 @@ export async function addTreatmentSession(
 /* ───────── Prescriptions (recetas) ───────── */
 
 export async function getPrescriptions(slug: string, recordId: string): Promise<PrescriptionData[]> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return []
+  // S14: lectura del registro clínico (Formulario 033).
+  const access = await requirePermission(slug, 'view_odontology')
+  if (!access.ok) return []
 
+  const { supabase, tenantId } = access.ctx
   const { data } = await supabase
     .from('prescriptions')
     .select('*')
@@ -650,9 +722,11 @@ export async function savePrescriptions(
     quantity: number | null
   }[]
 ): Promise<{ error?: string; success?: boolean }> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
+  // S14: las recetas son contenido del Formulario 033 (create_form033).
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
+  const { supabase, tenantId } = access.ctx
 
   // Delete existing and re-insert (simplest for small sets)
   await supabase
@@ -682,10 +756,11 @@ export async function savePrescriptions(
 }
 
 export async function getOdontogramTeeth(slug: string, recordId: string): Promise<ToothData[]> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return []
+  // S14: el odontograma tiene su propio permiso de lectura.
+  const access = await requirePermission(slug, 'view_odontogram')
+  if (!access.ok) return []
 
+  const { supabase, tenantId } = access.ctx
   const { data: teeth } = await supabase
     .from('odontogram_teeth')
     .select('*')
@@ -700,9 +775,12 @@ export async function saveOdontogramTeeth(
   recordId: string,
   teeth: { tooth_number: number; status: string; surfaces?: Record<string, string> }[]
 ): Promise<{ error?: string; success?: boolean }> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
+  // S14: escribir el odontograma es escritura clínica del Formulario 033; el
+  // módulo no tiene un permiso de escritura propio del odontograma.
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
+  const { supabase, tenantId } = access.ctx
 
   const { error } = await supabase.from('odontogram_teeth').upsert(
     teeth.map((tooth) => ({
@@ -728,9 +806,12 @@ export async function addSessionFeedback(
   authorName: string,
   text: string
 ): Promise<{ error: string } | { success: true }> {
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
-  if (!tenantId) return { error: 'No tienes una clínica activa' }
+  // S14: el feedback es una escritura sobre una sesión del Formulario 033; se
+  // usa el permiso de escritura del módulo porque no hay uno propio.
+  const access = await requirePermission(slug, 'create_form033')
+  if (!access.ok) return { error: permissionDeniedMessage(access.status) }
+
+  const { supabase } = access.ctx
 
   // Recuperar sesión actual de Supabase
   const { data: session, error: fetchError } = await supabase

@@ -29,23 +29,34 @@ export async function proxy(request: NextRequest) {
     request,
   })
 
-  // Localized module list. Kept local because Next.js Edge runtime does not allow
-  // importing components/modules from external routes files without bundle issues.
+  // Rutas publicas: SOLO la entrada de la aplicacion. La arquitectura es cerrada:
+  // todo lo demas exige sesion, y todo lo que cuelga de un slug exige ademas
+  // pertenencia al tenant.
+  const PUBLIC_PATHS = new Set(['/', '/login', '/register'])
+  const isOAuthCallback = path.startsWith('/auth/')
+  const isTenantLogin = pathSegments.length === 2 && pathSegments[1].toLowerCase() === 'login'
+  const isPublicRoute = PUBLIC_PATHS.has(path) || isOAuthCallback || isTenantLogin
+
+  // Modulos conocidos del tenant. Esta lista NO autoriza: solo decide que se
+  // puede gatear por plan/rol. La autorizacion la da el deny por defecto.
   const tenantModules = ['dashboard', 'admission', 'nursing', 'odontology', 'settings']
-  const isAuthRoute = path === '/login' || path === '/register' || path === '/dashboard'
-  const normalizedModule = pathSegments[1]?.toLowerCase()
-  const isProtectedTenantRoute =
-    pathSegments.length >= 2 &&
-    (tenantModules.includes(normalizedModule) || path.toLowerCase().includes('/settings/'))
-  const requiresAuth = isAuthRoute || isProtectedTenantRoute
+
+  // Cualquier ruta de dos o mas segmentos es una ruta de tenant (salvo el login
+  // de la clinica y el callback de OAuth, que ya son publicas).
+  const isTenantRoute = pathSegments.length >= 2 && !isTenantLogin && !isOAuthCallback
 
   // Check if a Supabase auth cookie exists to determine if session refresh is needed
   const hasAuthCookie = request.cookies.getAll().some(cookie => 
     cookie.name.includes('auth-token') || cookie.name.startsWith('sb-')
   )
 
-  // Early return for public routes to avoid slow Supabase API calls, unless there is an auth session to refresh
-  if (!requiresAuth && !hasAuthCookie) {
+  // Sin cookie no hay sesion que refrescar: ruta cerrada -> al login, sin gastar red.
+  if (!isPublicRoute && !hasAuthCookie) {
+    return NextResponse.redirect(new URL('/login', request.url))
+  }
+
+  // Early return for public routes to avoid slow Supabase API calls
+  if (isPublicRoute && !hasAuthCookie) {
     return supabaseResponse
   }
 
@@ -76,14 +87,16 @@ export async function proxy(request: NextRequest) {
     }
   )
 
-  // 1. Verificar Sesión (local, sin HTTP — getSession lee el JWT de la cookie)
-  //    Si necesitás validar contra el servidor (firma revocada, etc.), usá getUser()
-  //    en el server component / server action, NO en el edge middleware.
-  const { data: sessionData } = await supabase.auth.getSession()
-  const user = sessionData?.session?.user
+  // 1. Verificar Sesion contra el servidor.
+  //    getSession() solo parsea la cookie: una cookie manipulada o revocada seguiria
+  //    sirviendo para decidir acceso. En una arquitectura cerrada se valida con
+  //    getUser(), que consulta el servidor de auth.
+  const { data: { user } } = await supabase.auth.getUser()
 
-  // 2. Redirecciones Inteligentes para Auth y /dashboard raíz
-  if (!user && path === '/dashboard') {
+  // 2. Deny por defecto: sin sesion no se entra a nada que no sea publico.
+  //    No se distingue entre ruta existente e inexistente a proposito: un anonimo
+  //    no debe poder enumerar el arbol de rutas de la aplicacion.
+  if (!user && !isPublicRoute) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
@@ -111,7 +124,7 @@ export async function proxy(request: NextRequest) {
     const tenantModule = pathSegments[1]?.toLowerCase()
     const subPage = pathSegments[2]?.toLowerCase()
 
-    if (tenantModules.includes(tenantModule) || path.toLowerCase().includes('/settings/')) {
+    if (isTenantRoute) {
       if (!user) {
         return NextResponse.redirect(new URL(`/login`, request.url))
       }

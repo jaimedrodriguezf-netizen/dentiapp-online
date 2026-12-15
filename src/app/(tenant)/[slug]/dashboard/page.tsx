@@ -40,7 +40,8 @@ interface AppointmentWithPatient {
 const statusConfig: Record<string, { label: string; color: string; bg: string; border: string }> = {
   scheduled: { label: 'Programado', color: 'text-amber-800', bg: 'bg-amber-50', border: 'border-amber-200' },
   confirmed: { label: 'Confirmado', color: 'text-emerald-800', bg: 'bg-emerald-50', border: 'border-emerald-200' },
-  in_progress: { label: 'En atención', color: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200' },
+  waiting_room: { label: 'En sala de espera', color: 'text-violet-800', bg: 'bg-violet-50', border: 'border-violet-200' },
+  in_chair: { label: 'En atención', color: 'text-blue-800', bg: 'bg-blue-50', border: 'border-blue-200' },
   completed: { label: 'Atendido', color: 'text-gray-700', bg: 'bg-gray-100', border: 'border-gray-200' },
   cancelled: { label: 'Cancelado', color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-200' },
   no_show: { label: 'No asistió', color: 'text-orange-800', bg: 'bg-orange-50', border: 'border-orange-200' },
@@ -70,14 +71,15 @@ export default async function DashboardPage({ params }: Props) {
 
   // Métricas del día
   const totalToday = todayAppointments.length
-  const inProgressOrWaiting = todayAppointments.filter(
-    (a) => a.status === 'in_progress' || a.status === 'confirmed' || a.status === 'scheduled'
+  const inProgressOrWaiting = todayAppointments.filter((a) =>
+    ['scheduled', 'confirmed', 'waiting_room', 'in_chair'].includes(a.status),
   ).length
   const completedToday = todayAppointments.filter((a) => a.status === 'completed').length
 
   // Paciente en curso o próximo turno
   const currentOrNext =
-    todayAppointments.find((a) => a.status === 'in_progress') ||
+    todayAppointments.find((a) => a.status === 'in_chair') ||
+    todayAppointments.find((a) => a.status === 'waiting_room') ||
     todayAppointments.find((a) => a.status === 'confirmed' || a.status === 'scheduled')
 
   return (
@@ -251,7 +253,11 @@ export default async function DashboardPage({ params }: Props) {
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
                 <Activity className="w-3.5 h-3.5 text-blue-600" />
-                {currentOrNext?.status === 'in_progress' ? 'En Atención' : 'Próximo Turno'}
+                {currentOrNext?.status === 'in_chair'
+                  ? 'En Atención'
+                  : currentOrNext?.status === 'waiting_room'
+                    ? 'En Sala de Espera'
+                    : 'Próximo Turno'}
               </span>
               {currentOrNext && (
                 <span className="text-xs font-mono font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">

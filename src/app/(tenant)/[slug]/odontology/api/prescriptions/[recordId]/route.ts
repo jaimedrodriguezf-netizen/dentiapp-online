@@ -1,6 +1,10 @@
-import { createClient } from '@/lib/supabase/server'
 import { NextResponse } from 'next/server'
-import { getTenantId } from '../../../actions'
+import {
+  requirePermission,
+  type PermissionContext,
+  type PermissionKey,
+} from '@/lib/auth/requirePermission'
+import { getDentalRecordLockError } from '../../../odontogramSync'
 
 interface PrescriptionItem {
   id?: string
@@ -13,18 +17,36 @@ interface PrescriptionItem {
   quantity: number | null
 }
 
+// 401/403 genéricos: el llamador no recibe detalles internos.
+const denied = (status: 401 | 403) =>
+  NextResponse.json({ error: 'No autorizado' }, { status })
+const serverError = () => NextResponse.json({ error: 'No se pudo completar la operación' }, { status: 500 })
+
+/**
+ * S12: el Route Handler no puede confiar sólo en el redirect del proxy. Exige
+ * sesión y membresía al tenant antes de leer o escribir recetas.
+ * S14: además exige el permiso del rol del llamador (matriz `role_permissions`).
+ * S15: el POST no reescribe las recetas de un registro cerrado (409).
+ */
+type AccessDenied = { ok: false; response: NextResponse }
+type AccessGranted = { ok: true; ctx: PermissionContext }
+
+async function authorize(slug: string, permissionKey: PermissionKey): Promise<AccessDenied | AccessGranted> {
+  const access = await requirePermission(slug, permissionKey)
+  if (!access.ok) return { ok: false, response: denied(access.status) }
+
+  return { ok: true, ctx: access.ctx }
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ slug: string; recordId: string }> }
 ) {
   const { slug, recordId } = await params
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
+  const access = await authorize(slug, 'view_odontology')
+  if (!access.ok) return access.response
 
-  if (!tenantId) {
-    return NextResponse.json({ error: 'No tienes una clínica activa' }, { status: 400 })
-  }
-
+  const { supabase, tenantId } = access.ctx
   const { data, error } = await supabase
     .from('prescriptions')
     .select('*')
@@ -32,7 +54,7 @@ export async function GET(
     .eq('tenant_id', tenantId)
     .order('created_at', { ascending: true })
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (error) return serverError()
   return NextResponse.json(data)
 }
 
@@ -41,18 +63,31 @@ export async function POST(
   { params }: { params: Promise<{ slug: string; recordId: string }> }
 ) {
   const { slug, recordId } = await params
-  const supabase = await createClient()
-  const tenantId = await getTenantId(slug)
+  const access = await authorize(slug, 'create_form033')
+  if (!access.ok) return access.response
 
-  if (!tenantId) {
-    return NextResponse.json({ error: 'No tienes una clínica activa' }, { status: 400 })
-  }
+  const { supabase, tenantId } = access.ctx
 
   const { items } = await request.json() as { items: PrescriptionItem[] }
 
   if (!items || !Array.isArray(items)) {
     return NextResponse.json({ error: 'Invalid items' }, { status: 400 })
   }
+
+  // S15: se lee el estado del registro antes de cualquier escritura. Un
+  // Formulario 033 cerrado (signed_locked) no admite recetas nuevas.
+  const { data: record, error: recordError } = await supabase
+    .from('dental_records')
+    .select('status')
+    .eq('id', recordId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+
+  if (recordError) return serverError()
+  if (!record) return NextResponse.json({ error: 'Registro clínico no encontrado' }, { status: 404 })
+
+  const lockError = getDentalRecordLockError((record as { status?: string | null }).status)
+  if (lockError) return NextResponse.json({ error: lockError }, { status: 409 })
 
   // Delete existing ones for this record
   const { error: deleteError } = await supabase
@@ -61,7 +96,7 @@ export async function POST(
     .eq('dental_record_id', recordId)
     .eq('tenant_id', tenantId)
 
-  if (deleteError) return NextResponse.json({ error: deleteError.message }, { status: 500 })
+  if (deleteError) return serverError()
 
   if (items.length === 0) {
     return NextResponse.json({ success: true })
@@ -84,7 +119,7 @@ export async function POST(
       }))
     )
 
-  if (insertError) return NextResponse.json({ error: insertError.message }, { status: 500 })
+  if (insertError) return serverError()
 
   return NextResponse.json({ success: true })
 }

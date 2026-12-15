@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Tooth } from '@/components/ui/ToothIcon'
 import GoogleSignInButton from '@/components/auth/GoogleSignInButton'
+import EmailPasswordForm from './EmailPasswordForm'
 import { ShieldCheck, Sparkles, ArrowRight, X } from 'lucide-react'
 import { APP_VERSION } from '@/lib/version'
 
@@ -88,9 +89,15 @@ export default function LoginForm() {
                 onError={(err) => setError(err)}
               />
 
-              <p className="text-center text-xs text-gray-400">
-                Acceso seguro y unificado mediante tu cuenta de Google. Sin contraseñas que recordar.
-              </p>
+              <div className="flex items-center gap-4">
+                <span className="h-px flex-1 bg-gray-200" />
+                <span className="text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">
+                  o con tu correo
+                </span>
+                <span className="h-px flex-1 bg-gray-200" />
+              </div>
+
+              <EmailPasswordForm />
             </div>
 
             <div className="border-t border-gray-100 mt-10 pt-8 text-center text-gray-500 font-medium text-sm">
