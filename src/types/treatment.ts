@@ -67,7 +67,7 @@ export type ProcedureCategory =
 
 export interface DentalProcedure {
   id: string
-  tenant_id: string
+  tenant_id: string | null
   code: string
   name: string
   category: ProcedureCategory
@@ -191,7 +191,7 @@ export function calculatePlanFinancials(items: TreatmentPlanItem[], totalPaid = 
     .reduce((sum, item) => sum + (item.final_price || 0), 0)
 
   const balance = Math.max(0, total - totalPaid)
-  const totalItems = items.length
+  const totalItems = items.filter((item) => item.status !== 'cancelled').length
   const completedItems = items.filter((item) => item.status === 'completed').length
   const progress_percent = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0
 
