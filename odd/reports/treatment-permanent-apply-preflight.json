@@ -1,0 +1,232 @@
+{
+  "grants": [
+    {
+      "role": "authenticated",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plans"
+    },
+    {
+      "role": "anon",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plans"
+    },
+    {
+      "role": "service_role",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plans"
+    }
+  ],
+  "tables": {
+    "treatment_plans": {
+      "exists": true,
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "patient_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "dental_record_id",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "name",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "description",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "total_cost",
+          "is_nullable": "NO",
+          "column_default": "0"
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "status",
+          "is_nullable": "NO",
+          "column_default": "'draft'::text"
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "items",
+          "is_nullable": "YES",
+          "column_default": "'[]'::jsonb"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "YES",
+          "column_default": "now()"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "YES",
+          "column_default": "now()"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "dentist_id",
+          "is_nullable": "YES",
+          "column_default": null
+        }
+      ],
+      "rls_enabled": true,
+      "exact_row_count": 0
+    },
+    "dental_procedures": {
+      "exists": false,
+      "columns": [],
+      "rls_enabled": null,
+      "exact_row_count": null
+    },
+    "clinical_evolutions": {
+      "exists": false,
+      "columns": [],
+      "rls_enabled": null,
+      "exact_row_count": null
+    },
+    "treatment_plan_items": {
+      "exists": false,
+      "columns": [],
+      "rls_enabled": null,
+      "exact_row_count": null
+    }
+  },
+  "triggers": [
+    {
+      "events": [
+        "INSERT",
+        "DELETE",
+        "UPDATE"
+      ],
+      "timing": "AFTER",
+      "table_name": "treatment_plans",
+      "trigger_name": "trg_storage_treatment_plans",
+      "function_name": "update_storage_bytes",
+      "function_schema": "public"
+    }
+  ],
+  "evaluated_at": "2026-11-11T17:01:05.624761+00:00",
+  "foreign_keys": [
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "tenants",
+      "source_columns": [
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "treatment_plans_tenant_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "patients",
+      "source_columns": [
+        "patient_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "treatment_plans_patient_id_fkey"
+    },
+    {
+      "on_delete": "n",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "dental_records",
+      "source_columns": [
+        "dental_record_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "treatment_plans_dental_record_id_fkey"
+    },
+    {
+      "on_delete": "n",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "tenant_members",
+      "source_columns": [
+        "dentist_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "fk_treatment_plans_dentist"
+    }
+  ],
+  "rls_policies": [
+    {
+      "roles": [
+        "PUBLIC"
+      ],
+      "command": "ALL",
+      "table_name": "treatment_plans",
+      "policy_name": "Users can access their tenant treatment plans",
+      "using_expression": "(tenant_id IN ( SELECT tenant_members.tenant_id\n   FROM tenant_members\n  WHERE (tenant_members.user_id = ( SELECT auth.uid() AS uid))))",
+      "with_check_expression": null
+    }
+  ],
+  "dependent_views": [],
+  "shared_functions": [
+    {
+      "schema": "public",
+      "language": "plpgsql",
+      "definition": "CREATE OR REPLACE FUNCTION public.update_storage_bytes()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_tenant_id uuid;\n  v_delta bigint;\nBEGIN\n  IF TG_OP = 'DELETE' THEN\n    v_tenant_id := OLD.tenant_id;\n    v_delta := -pg_column_size(OLD.*)::bigint;\n  ELSIF TG_OP = 'UPDATE' THEN\n    v_tenant_id := NEW.tenant_id;\n    v_delta :=\n      pg_column_size(NEW.*)::bigint - pg_column_size(OLD.*)::bigint;\n  ELSE\n    v_tenant_id := NEW.tenant_id;\n    v_delta := pg_column_size(NEW.*)::bigint;\n  END IF;\n\n  IF v_tenant_id IS NULL THEN\n    RETURN COALESCE(NEW, OLD);\n  END IF;\n\n  UPDATE public.tenants\n    SET storage_bytes = GREATEST(0, storage_bytes + v_delta)\n    WHERE id = v_tenant_id;\n\n  RETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+      "function_name": "update_storage_bytes",
+      "security_definer": false,
+      "source_signature": ""
+    }
+  ],
+  "target_project_ref": "hevqfjyimtjnxpxrxquy"
+}

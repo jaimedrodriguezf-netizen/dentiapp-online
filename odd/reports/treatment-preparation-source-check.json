@@ -1,0 +1,24 @@
+{
+  "kind": "source-structure-only",
+  "checks": [
+    {
+      "path": "odd/reports/treatment-module-recreation/rehearsal.sql",
+      "only_cleanup_changed": true,
+      "original_drop_targets_preserved": true,
+      "no_sql_executed": true
+    },
+    {
+      "path": "odd/reports/treatment-module-recreation/recreation-ddl.sql",
+      "only_cleanup_changed": true,
+      "original_drop_targets_preserved": true,
+      "no_sql_executed": true
+    }
+  ],
+  "cleanup_blocks_identical": true,
+  "rehearsal_transaction_boundary_preserved": true,
+  "diff_check_exit": 0,
+  "diff_numstat": "25\t1\todd/reports/treatment-module-recreation/execution-plan.md\n15\t4\todd/reports/treatment-module-recreation/recreation-ddl.sql\n15\t4\todd/reports/treatment-module-recreation/rehearsal.sql\n",
+  "sql_tests_run": 0,
+  "independent_verification": "not run; previous limits preserved",
+  "acceptance": "unverified"
+}

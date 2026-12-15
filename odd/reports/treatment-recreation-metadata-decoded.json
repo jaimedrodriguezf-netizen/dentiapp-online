@@ -1,0 +1,823 @@
+{
+  "evaluated_at": "2026-11-11T03:23:58.633508+00:00",
+  "tenants_metadata": {
+    "policies": [
+      {
+        "roles": [
+          "PUBLIC"
+        ],
+        "command": "SELECT",
+        "policy_name": "Anyone can view published tenant info",
+        "using_expression": "true",
+        "with_check_expression": null
+      },
+      {
+        "roles": [
+          "PUBLIC"
+        ],
+        "command": "INSERT",
+        "policy_name": "Authenticated users can create tenants",
+        "using_expression": null,
+        "with_check_expression": "(( SELECT auth.role() AS role) = 'authenticated'::text)"
+      },
+      {
+        "roles": [
+          "PUBLIC"
+        ],
+        "command": "UPDATE",
+        "policy_name": "Tenant members can update their tenant",
+        "using_expression": "(id IN ( SELECT tenant_members.tenant_id\n   FROM tenant_members\n  WHERE (tenant_members.user_id = ( SELECT auth.uid() AS uid))))",
+        "with_check_expression": null
+      }
+    ],
+    "rls_enabled": true,
+    "force_rls_enabled": false,
+    "table_privileges_authenticated": {
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true
+    },
+    "column_update_privileges_authenticated": {
+      "id": true,
+      "name": true,
+      "plan": true,
+      "slug": true,
+      "email": true,
+      "phone": true,
+      "address": true,
+      "logo_url": true,
+      "created_at": true,
+      "updated_at": true,
+      "theme_colors": true,
+      "storage_bytes": true,
+      "business_hours": true,
+      "whatsapp_number": true
+    }
+  },
+  "target_project_ref": "hevqfjyimtjnxpxrxquy",
+  "fixture_table_schemas": {
+    "auth.users": {
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "instance_id",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "aud",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "role",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "email",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "encrypted_password",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "email_confirmed_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "invited_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "confirmation_token",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "confirmation_sent_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "recovery_token",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "recovery_sent_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "email_change_token_new",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "email_change",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "email_change_sent_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "last_sign_in_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "raw_app_meta_data",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "raw_user_meta_data",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "is_super_admin",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "phone",
+          "is_nullable": "YES",
+          "column_default": "NULL::character varying",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "phone_confirmed_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "phone_change",
+          "is_nullable": "YES",
+          "column_default": "''::character varying",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "phone_change_token",
+          "is_nullable": "YES",
+          "column_default": "''::character varying",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "phone_change_sent_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "confirmed_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "email_change_token_current",
+          "is_nullable": "YES",
+          "column_default": "''::character varying",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "int2",
+          "data_type": "smallint",
+          "column_name": "email_change_confirm_status",
+          "is_nullable": "YES",
+          "column_default": "0",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "banned_until",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "reauthentication_token",
+          "is_nullable": "YES",
+          "column_default": "''::character varying",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "reauthentication_sent_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "is_sso_user",
+          "is_nullable": "NO",
+          "column_default": "false",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "deleted_at",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "is_anonymous",
+          "is_nullable": "NO",
+          "column_default": "false",
+          "is_required_no_default": false
+        }
+      ],
+      "foreign_keys": [],
+      "enum_attributes": [],
+      "check_constraints": [
+        {
+          "check_clause": "CHECK (((email_change_confirm_status >= 0) AND (email_change_confirm_status <= 2)))",
+          "constraint_name": "users_email_change_confirm_status_check"
+        }
+      ]
+    },
+    "public.tenants": {
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "name",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "slug",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "logo_url",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "phone",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "address",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "email",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "business_hours",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "theme_colors",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "YES",
+          "column_default": "now()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "YES",
+          "column_default": "now()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "plan",
+          "is_nullable": "YES",
+          "column_default": "'free'::text",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "whatsapp_number",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "int8",
+          "data_type": "bigint",
+          "column_name": "storage_bytes",
+          "is_nullable": "NO",
+          "column_default": "0",
+          "is_required_no_default": false
+        }
+      ],
+      "foreign_keys": [],
+      "enum_attributes": [],
+      "check_constraints": [
+        {
+          "check_clause": "CHECK ((plan = ANY (ARRAY['free'::text, 'standard'::text, 'pro'::text, 'business'::text])))",
+          "constraint_name": "tenants_plan_check"
+        }
+      ]
+    },
+    "public.patients": {
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "first_name",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "last_name",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "cedula",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "date",
+          "data_type": "date",
+          "column_name": "birth_date",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "gender",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "phone",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "email",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "address",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "emergency_contact",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "emergency_phone",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "YES",
+          "column_default": "now()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "YES",
+          "column_default": "now()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "status",
+          "is_nullable": "YES",
+          "column_default": "'active'::character varying",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "observations",
+          "is_nullable": "YES",
+          "column_default": null,
+          "is_required_no_default": false
+        }
+      ],
+      "foreign_keys": [
+        {
+          "definition": "FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE",
+          "target_table": "tenants",
+          "constraint_name": "patients_tenant_id_fkey"
+        }
+      ],
+      "enum_attributes": [],
+      "check_constraints": [
+        {
+          "check_clause": "CHECK ((gender = ANY (ARRAY['M'::text, 'F'::text, 'other'::text])))",
+          "constraint_name": "patients_gender_check"
+        },
+        {
+          "check_clause": "CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'inactive'::character varying, 'in_treatment'::character varying, 'discharged'::character varying])::text[])))",
+          "constraint_name": "patients_status_check"
+        }
+      ]
+    },
+    "public.tenant_members": {
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()",
+          "is_required_no_default": false
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "user_id",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "role",
+          "is_nullable": "NO",
+          "column_default": null,
+          "is_required_no_default": true
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "YES",
+          "column_default": "now()",
+          "is_required_no_default": false
+        }
+      ],
+      "foreign_keys": [
+        {
+          "definition": "FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE",
+          "target_table": "tenants",
+          "constraint_name": "tenant_members_tenant_id_fkey"
+        },
+        {
+          "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE",
+          "target_table": "users",
+          "constraint_name": "tenant_members_user_id_fkey"
+        }
+      ],
+      "enum_attributes": [],
+      "check_constraints": [
+        {
+          "check_clause": "CHECK ((role = ANY (ARRAY['supervisor'::text, 'admin'::text, 'doctor'::text, 'nurse'::text, 'receptionist'::text])))",
+          "constraint_name": "tenant_members_role_check"
+        }
+      ]
+    }
+  },
+  "module_helpers_status": [
+    {
+      "oid": "18460",
+      "name": "update_storage_bytes",
+      "owner": "postgres",
+      "schema": "public",
+      "security_definer": false,
+      "dependent_triggers": [
+        {
+          "table_name": "dental_records",
+          "trigger_name": "trg_storage_dental_records"
+        },
+        {
+          "table_name": "odontogram_teeth",
+          "trigger_name": "trg_storage_odontogram_teeth"
+        },
+        {
+          "table_name": "periodontograms",
+          "trigger_name": "trg_storage_periodontograms"
+        },
+        {
+          "table_name": "treatment_plans",
+          "trigger_name": "trg_storage_treatment_plans"
+        }
+      ],
+      "identity_arguments": ""
+    }
+  ],
+  "fixture_collision_summary": {
+    "details": {
+      "colliding_plan_ids": null,
+      "colliding_user_ids": null,
+      "colliding_member_ids": null,
+      "colliding_tenant_ids": null,
+      "colliding_patient_ids": null,
+      "colliding_user_emails": null,
+      "colliding_tenant_slugs": null,
+      "colliding_patient_cedulas": null
+    },
+    "has_any_collision": false
+  },
+  "triggers_on_fixture_tables": {
+    "auth.users": [
+      {
+        "events": [
+          null,
+          null,
+          null
+        ],
+        "timing": "AFTER",
+        "trigger_name": null,
+        "function_name": null,
+        "function_schema": null,
+        "function_definition": null,
+        "function_search_path": null,
+        "function_security_definer": null,
+        "function_source_signature": null
+      }
+    ],
+    "public.tenants": [
+      {
+        "events": [
+          null,
+          null,
+          "UPDATE"
+        ],
+        "timing": "BEFORE",
+        "trigger_name": "protect_tenant_critical_fields_trigger",
+        "function_name": "protect_tenant_critical_fields",
+        "function_schema": "public",
+        "function_definition": "CREATE OR REPLACE FUNCTION public.protect_tenant_critical_fields()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n  IF current_setting('role', true) = 'service_role'\n     OR current_setting('is_superuser', true) = 'on'\n     OR auth.uid() IS NULL THEN\n    RETURN NEW;\n  END IF;\n\n  IF EXISTS (\n    SELECT 1 FROM public.platform_admins\n    WHERE user_id = auth.uid()\n  ) THEN\n    RETURN NEW;\n  END IF;\n\n  IF TG_OP = 'INSERT' THEN\n    IF NEW.plan NOT IN ('free', 'standard', 'pro') THEN\n      RAISE EXCEPTION 'El plan \"%\" solo puede asignarse via el sistema de billing', NEW.plan\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n    RETURN NEW;\n  END IF;\n\n  IF TG_OP = 'UPDATE' THEN\n    -- `IS DISTINCT FROM 'on'` treats NULL (GUC unset) as blocking, unlike\n    -- `<> 'on'` which yields NULL and is silently falsy.\n    IF NEW.plan IS DISTINCT FROM OLD.plan\n       AND current_setting('app.allow_tenant_plan_update', true) IS DISTINCT FROM 'on' THEN\n      RAISE EXCEPTION 'La columna \"plan\" solo puede ser modificada por el sistema de billing'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    IF NEW.slug IS DISTINCT FROM OLD.slug THEN\n      RAISE EXCEPTION 'La columna \"slug\" no puede ser modificada (rompería las URLs)'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    IF NEW.id IS DISTINCT FROM OLD.id THEN\n      RAISE EXCEPTION 'La columna \"id\" no puede ser modificada'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN\n      RAISE EXCEPTION 'La columna \"created_at\" no puede ser modificada'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    RETURN NEW;\n  END IF;\n\n  RETURN NEW;\nEND;\n$function$\n",
+        "function_search_path": [
+          "search_path=\"\""
+        ],
+        "function_security_definer": false,
+        "function_source_signature": ""
+      },
+      {
+        "events": [
+          "INSERT",
+          null,
+          null
+        ],
+        "timing": "BEFORE",
+        "trigger_name": "protect_tenant_insert_defaults",
+        "function_name": "protect_tenant_critical_fields",
+        "function_schema": "public",
+        "function_definition": "CREATE OR REPLACE FUNCTION public.protect_tenant_critical_fields()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nBEGIN\n  IF current_setting('role', true) = 'service_role'\n     OR current_setting('is_superuser', true) = 'on'\n     OR auth.uid() IS NULL THEN\n    RETURN NEW;\n  END IF;\n\n  IF EXISTS (\n    SELECT 1 FROM public.platform_admins\n    WHERE user_id = auth.uid()\n  ) THEN\n    RETURN NEW;\n  END IF;\n\n  IF TG_OP = 'INSERT' THEN\n    IF NEW.plan NOT IN ('free', 'standard', 'pro') THEN\n      RAISE EXCEPTION 'El plan \"%\" solo puede asignarse via el sistema de billing', NEW.plan\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n    RETURN NEW;\n  END IF;\n\n  IF TG_OP = 'UPDATE' THEN\n    -- `IS DISTINCT FROM 'on'` treats NULL (GUC unset) as blocking, unlike\n    -- `<> 'on'` which yields NULL and is silently falsy.\n    IF NEW.plan IS DISTINCT FROM OLD.plan\n       AND current_setting('app.allow_tenant_plan_update', true) IS DISTINCT FROM 'on' THEN\n      RAISE EXCEPTION 'La columna \"plan\" solo puede ser modificada por el sistema de billing'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    IF NEW.slug IS DISTINCT FROM OLD.slug THEN\n      RAISE EXCEPTION 'La columna \"slug\" no puede ser modificada (rompería las URLs)'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    IF NEW.id IS DISTINCT FROM OLD.id THEN\n      RAISE EXCEPTION 'La columna \"id\" no puede ser modificada'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    IF NEW.created_at IS DISTINCT FROM OLD.created_at THEN\n      RAISE EXCEPTION 'La columna \"created_at\" no puede ser modificada'\n        USING ERRCODE = 'insufficient_privilege';\n    END IF;\n\n    RETURN NEW;\n  END IF;\n\n  RETURN NEW;\nEND;\n$function$\n",
+        "function_search_path": [
+          "search_path=\"\""
+        ],
+        "function_security_definer": false,
+        "function_source_signature": ""
+      }
+    ],
+    "public.patients": [
+      {
+        "events": [
+          "INSERT",
+          null,
+          null
+        ],
+        "timing": "BEFORE",
+        "trigger_name": "enforce_patient_limit_trigger",
+        "function_name": "enforce_patient_limit",
+        "function_schema": "public",
+        "function_definition": "CREATE OR REPLACE FUNCTION public.enforce_patient_limit()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_plan text;\n  v_limit integer;\n  v_count integer;\nBEGIN\n  IF NEW.tenant_id IS NULL THEN\n    RETURN NEW;\n  END IF;\n\n  SELECT plan INTO v_plan\n  FROM public.tenants WHERE id = NEW.tenant_id;\n\n  IF v_plan IS NULL THEN\n    RETURN NEW;\n  END IF;\n\n  SELECT limit_value INTO v_limit\n  FROM public.plan_limits\n  WHERE plan = v_plan AND limit_key = 'max_patients';\n\n  IF v_limit IS NULL OR v_limit = -1 THEN\n    RETURN NEW;\n  END IF;\n\n  SELECT count(*) INTO v_count\n  FROM public.patients WHERE tenant_id = NEW.tenant_id;\n\n  IF v_count >= v_limit THEN\n    RAISE EXCEPTION\n      'Has alcanzado el límite de % pacientes para el plan Free. Contactanos para upgrade.',\n      v_limit\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  RETURN NEW;\nEND;\n$function$\n",
+        "function_search_path": [
+          "search_path=\"\""
+        ],
+        "function_security_definer": false,
+        "function_source_signature": ""
+      }
+    ],
+    "public.profiles": [],
+    "public.tenant_members": [
+      {
+        "events": [
+          null,
+          null,
+          null
+        ],
+        "timing": "AFTER",
+        "trigger_name": null,
+        "function_name": null,
+        "function_schema": null,
+        "function_definition": null,
+        "function_search_path": null,
+        "function_security_definer": null,
+        "function_source_signature": null
+      }
+    ]
+  }
+}

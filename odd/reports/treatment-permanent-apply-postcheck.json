@@ -1,0 +1,997 @@
+{
+  "grants": [
+    {
+      "role": "authenticated",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plans"
+    },
+    {
+      "role": "anon",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plans"
+    },
+    {
+      "role": "service_role",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plans"
+    },
+    {
+      "role": "authenticated",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plan_items"
+    },
+    {
+      "role": "anon",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plan_items"
+    },
+    {
+      "role": "service_role",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "treatment_plan_items"
+    },
+    {
+      "role": "authenticated",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "dental_procedures"
+    },
+    {
+      "role": "anon",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "dental_procedures"
+    },
+    {
+      "role": "service_role",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "dental_procedures"
+    },
+    {
+      "role": "authenticated",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "clinical_evolutions"
+    },
+    {
+      "role": "anon",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "clinical_evolutions"
+    },
+    {
+      "role": "service_role",
+      "delete": true,
+      "insert": true,
+      "select": true,
+      "update": true,
+      "table_name": "clinical_evolutions"
+    }
+  ],
+  "tables": {
+    "treatment_plans": {
+      "exists": true,
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "patient_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "name",
+          "is_nullable": "NO",
+          "column_default": "'Plan Principal'::text"
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "description",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "status",
+          "is_nullable": "NO",
+          "column_default": "'draft'::text"
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "is_primary",
+          "is_nullable": "NO",
+          "column_default": "false"
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "specialty",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "doctor_id",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "dentist_id",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "doctor_name",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "items",
+          "is_nullable": "NO",
+          "column_default": "'[]'::jsonb"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "subtotal",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "total_discount",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "total",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "total_cost",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "total_completed",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "total_paid",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "balance",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "int4",
+          "data_type": "integer",
+          "column_name": "progress_percent",
+          "is_nullable": "NO",
+          "column_default": "0"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        }
+      ],
+      "rls_enabled": true,
+      "exact_row_count": 0
+    },
+    "dental_procedures": {
+      "exists": true,
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "code",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "name",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "varchar",
+          "data_type": "character varying",
+          "column_name": "category",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "base_price",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "int4",
+          "data_type": "integer",
+          "column_name": "estimated_duration_min",
+          "is_nullable": "YES",
+          "column_default": "30"
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "requires_tooth",
+          "is_nullable": "NO",
+          "column_default": "false"
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "requires_surfaces",
+          "is_nullable": "NO",
+          "column_default": "false"
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "applies_to_sextant",
+          "is_nullable": "NO",
+          "column_default": "false"
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "applies_to_arch",
+          "is_nullable": "NO",
+          "column_default": "false"
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "description",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "bool",
+          "data_type": "boolean",
+          "column_name": "is_active",
+          "is_nullable": "NO",
+          "column_default": "true"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        }
+      ],
+      "rls_enabled": true,
+      "exact_row_count": 16
+    },
+    "clinical_evolutions": {
+      "exists": true,
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "plan_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "patient_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "jsonb",
+          "data_type": "jsonb",
+          "column_name": "item_ids",
+          "is_nullable": "NO",
+          "column_default": "'[]'::jsonb"
+        },
+        {
+          "udt_name": "date",
+          "data_type": "date",
+          "column_name": "date",
+          "is_nullable": "NO",
+          "column_default": "CURRENT_DATE"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "doctor_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "doctor_name",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "notes",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "complications",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "materials",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "signature",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        }
+      ],
+      "rls_enabled": true,
+      "exact_row_count": 0
+    },
+    "treatment_plan_items": {
+      "exists": true,
+      "columns": [
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "id",
+          "is_nullable": "NO",
+          "column_default": "gen_random_uuid()"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "plan_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "tenant_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "procedure_id",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "procedure_name",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "category",
+          "is_nullable": "NO",
+          "column_default": null
+        },
+        {
+          "udt_name": "int4",
+          "data_type": "integer",
+          "column_name": "tooth_number",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "_text",
+          "data_type": "ARRAY",
+          "column_name": "surfaces",
+          "is_nullable": "YES",
+          "column_default": "'{}'::text[]"
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "area_type",
+          "is_nullable": "NO",
+          "column_default": "'general'::text"
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "area_value",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "price",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "discount_percent",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "discount_amount",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "numeric",
+          "data_type": "numeric",
+          "column_name": "final_price",
+          "is_nullable": "NO",
+          "column_default": "0.00"
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "doctor_id",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "doctor_name",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "status",
+          "is_nullable": "NO",
+          "column_default": "'pending'::text"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "completed_at",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "uuid",
+          "data_type": "uuid",
+          "column_name": "completed_by",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "text",
+          "data_type": "text",
+          "column_name": "notes",
+          "is_nullable": "YES",
+          "column_default": null
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "created_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        },
+        {
+          "udt_name": "timestamptz",
+          "data_type": "timestamp with time zone",
+          "column_name": "updated_at",
+          "is_nullable": "NO",
+          "column_default": "now()"
+        }
+      ],
+      "rls_enabled": true,
+      "exact_row_count": 0
+    }
+  },
+  "triggers": [
+    {
+      "events": [
+        "INSERT",
+        null,
+        "UPDATE"
+      ],
+      "timing": "BEFORE",
+      "table_name": "treatment_plans",
+      "trigger_name": "trg_check_treatment_plan_coherence",
+      "function_name": "check_treatment_plan_coherence",
+      "function_schema": "public"
+    },
+    {
+      "events": [
+        "INSERT",
+        "DELETE",
+        "UPDATE"
+      ],
+      "timing": "AFTER",
+      "table_name": "treatment_plans",
+      "trigger_name": "trg_storage_treatment_plans",
+      "function_name": "update_storage_bytes",
+      "function_schema": "public"
+    },
+    {
+      "events": [
+        "INSERT",
+        null,
+        "UPDATE"
+      ],
+      "timing": "BEFORE",
+      "table_name": "clinical_evolutions",
+      "trigger_name": "trg_check_clinical_evolutions_coherence",
+      "function_name": "check_clinical_evolutions_coherence",
+      "function_schema": "public"
+    },
+    {
+      "events": [
+        "INSERT",
+        null,
+        "UPDATE"
+      ],
+      "timing": "BEFORE",
+      "table_name": "treatment_plan_items",
+      "trigger_name": "trg_validate_item_financials",
+      "function_name": "validate_treatment_plan_item_financials",
+      "function_schema": "public"
+    }
+  ],
+  "evaluated_at": "2026-11-11T17:02:08.10644+00:00",
+  "foreign_keys": [
+    {
+      "on_delete": "n",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "tenant_members",
+      "source_columns": [
+        "dentist_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "treatment_plans_dentist_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "patients",
+      "source_columns": [
+        "patient_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "treatment_plans_patient_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "treatment_plans",
+      "target_table": "tenants",
+      "source_columns": [
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "treatment_plans_tenant_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "dental_procedures",
+      "target_table": "tenants",
+      "source_columns": [
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "dental_procedures_tenant_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "treatment_plan_items",
+      "target_table": "treatment_plans",
+      "source_columns": [
+        "plan_id",
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id",
+        "tenant_id"
+      ],
+      "constraint_name": "fk_treatment_plan_items_plan_tenant"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "treatment_plan_items",
+      "target_table": "tenants",
+      "source_columns": [
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "fk_treatment_plan_items_tenant"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "clinical_evolutions",
+      "target_table": "patients",
+      "source_columns": [
+        "patient_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "clinical_evolutions_patient_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "clinical_evolutions",
+      "target_table": "tenants",
+      "source_columns": [
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id"
+      ],
+      "constraint_name": "clinical_evolutions_tenant_id_fkey"
+    },
+    {
+      "on_delete": "c",
+      "on_update": "a",
+      "source_table": "clinical_evolutions",
+      "target_table": "treatment_plans",
+      "source_columns": [
+        "plan_id",
+        "tenant_id"
+      ],
+      "target_columns": [
+        "id",
+        "tenant_id"
+      ],
+      "constraint_name": "fk_clinical_evolutions_plan_tenant"
+    }
+  ],
+  "rls_policies": [
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "DELETE",
+      "table_name": "treatment_plans",
+      "policy_name": "Tenant members can delete treatment plans",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "INSERT",
+      "table_name": "treatment_plans",
+      "policy_name": "Tenant members can insert treatment plans",
+      "using_expression": null,
+      "with_check_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "UPDATE",
+      "table_name": "treatment_plans",
+      "policy_name": "Tenant members can update treatment plans",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "SELECT",
+      "table_name": "treatment_plans",
+      "policy_name": "Tenant members can view treatment plans",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "DELETE",
+      "table_name": "clinical_evolutions",
+      "policy_name": "Tenant members can delete clinical evolutions",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "INSERT",
+      "table_name": "clinical_evolutions",
+      "policy_name": "Tenant members can insert clinical evolutions",
+      "using_expression": null,
+      "with_check_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "UPDATE",
+      "table_name": "clinical_evolutions",
+      "policy_name": "Tenant members can update clinical evolutions",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "SELECT",
+      "table_name": "clinical_evolutions",
+      "policy_name": "Tenant members can view clinical evolutions",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "DELETE",
+      "table_name": "treatment_plan_items",
+      "policy_name": "Tenant members can delete plan items",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "INSERT",
+      "table_name": "treatment_plan_items",
+      "policy_name": "Tenant members can insert plan items",
+      "using_expression": null,
+      "with_check_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "UPDATE",
+      "table_name": "treatment_plan_items",
+      "policy_name": "Tenant members can update plan items",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "SELECT",
+      "table_name": "treatment_plan_items",
+      "policy_name": "Tenant members can view plan items",
+      "using_expression": "(tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid())))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "DELETE",
+      "table_name": "dental_procedures",
+      "policy_name": "Users can delete procedures for their tenant",
+      "using_expression": "((tenant_id IS NOT NULL) AND (tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid()))))",
+      "with_check_expression": null
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "INSERT",
+      "table_name": "dental_procedures",
+      "policy_name": "Users can insert procedures for their tenant",
+      "using_expression": null,
+      "with_check_expression": "((tenant_id IS NOT NULL) AND (tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid()))))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "UPDATE",
+      "table_name": "dental_procedures",
+      "policy_name": "Users can update procedures for their tenant",
+      "using_expression": "((tenant_id IS NOT NULL) AND (tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid()))))",
+      "with_check_expression": "((tenant_id IS NOT NULL) AND (tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid()))))"
+    },
+    {
+      "roles": [
+        "authenticated"
+      ],
+      "command": "SELECT",
+      "table_name": "dental_procedures",
+      "policy_name": "Users can view procedures for their tenant or global templates",
+      "using_expression": "((tenant_id IS NULL) OR (tenant_id IN ( SELECT tm.tenant_id\n   FROM tenant_members tm\n  WHERE (tm.user_id = auth.uid()))))",
+      "with_check_expression": null
+    }
+  ],
+  "dependent_views": [],
+  "shared_functions": [
+    {
+      "schema": "public",
+      "language": "plpgsql",
+      "definition": "CREATE OR REPLACE FUNCTION public.evolve_treatment_items_atomic(p_plan_id uuid, p_item_ids uuid[], p_notes text, p_doctor_id uuid, p_doctor_name text, p_date date DEFAULT CURRENT_DATE, p_complications text DEFAULT NULL::text, p_materials text DEFAULT NULL::text, p_signature text DEFAULT NULL::text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SET search_path TO 'public', 'auth', 'pg_catalog'\nAS $function$\nDECLARE\n  v_tenant_id UUID;\n  v_patient_id UUID;\n  v_caller_uid UUID;\n  v_item_count INTEGER;\n  v_total_items INTEGER;\n  v_completed_items INTEGER;\n  v_total_completed NUMERIC(10,2);\n  v_progress_percent INTEGER;\n  v_new_plan_status TEXT;\n  v_current_plan_status TEXT;\n  v_evolution_id UUID;\n  v_result JSONB;\nBEGIN\n  -- 1. Validaciones básicas de parámetros\n  IF p_plan_id IS NULL THEN\n    RAISE EXCEPTION 'p_plan_id es requerido.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  IF p_item_ids IS NULL OR array_length(p_item_ids, 1) IS NULL OR array_length(p_item_ids, 1) = 0 THEN\n    RAISE EXCEPTION 'Debe seleccionar al menos una prestacion para evolucionar.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  IF p_notes IS NULL OR pg_catalog.btrim(p_notes) = '' THEN\n    RAISE EXCEPTION 'La nota clinica es obligatoria.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  IF p_doctor_id IS NULL THEN\n    RAISE EXCEPTION 'El identificador UUID del odontologo es requerido.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  IF p_doctor_name IS NULL OR pg_catalog.btrim(p_doctor_name) = '' THEN\n    RAISE EXCEPTION 'El nombre del odontologo es requerido.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  -- 2. Validar identidad del llamador autenticado\n  v_caller_uid := auth.uid();\n  IF v_caller_uid IS NULL THEN\n    RAISE EXCEPTION 'Operacion no autorizada: llamador no autenticado.'\n      USING ERRCODE = 'insufficient_privilege';\n  END IF;\n\n  IF p_doctor_id <> v_caller_uid THEN\n    RAISE EXCEPTION 'No se permite suplantar la identidad de otro profesional.'\n      USING ERRCODE = 'insufficient_privilege';\n  END IF;\n\n  -- 3. Bloquear el plan de tratamiento para evitar condiciones concurrentes\n  SELECT tp.tenant_id, tp.patient_id, tp.status\n  INTO v_tenant_id, v_patient_id, v_current_plan_status\n  FROM public.treatment_plans tp\n  WHERE tp.id = p_plan_id\n  FOR UPDATE;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'Plan de tratamiento % no encontrado o inaccesible.', p_plan_id\n      USING ERRCODE = 'foreign_key_violation';\n  END IF;\n\n  IF v_current_plan_status = 'cancelled' THEN\n    RAISE EXCEPTION 'No se pueden evolucionar prestaciones de un plan de tratamiento cancelado.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  IF NOT EXISTS (\n    SELECT 1 FROM public.tenant_members tm\n    WHERE tm.tenant_id = v_tenant_id AND tm.user_id = v_caller_uid\n  ) THEN\n    RAISE EXCEPTION 'No tiene permisos en el tenant del plan de tratamiento.'\n      USING ERRCODE = 'insufficient_privilege';\n  END IF;\n\n  -- 4. Bloquear y validar ítems\n  PERFORM 1\n  FROM public.treatment_plan_items tpi\n  WHERE tpi.id = ANY(p_item_ids)\n  FOR UPDATE;\n\n  SELECT COUNT(*)\n  INTO v_item_count\n  FROM public.treatment_plan_items tpi\n  WHERE tpi.id = ANY(p_item_ids)\n    AND tpi.plan_id = p_plan_id\n    AND tpi.tenant_id = v_tenant_id;\n\n  IF v_item_count <> array_length(p_item_ids, 1) THEN\n    RAISE EXCEPTION 'Uno o mas items no pertenecen al plan %, al tenant, o son invalidos.', p_plan_id\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  IF EXISTS (\n    SELECT 1 FROM public.treatment_plan_items tpi\n    WHERE tpi.id = ANY(p_item_ids) AND tpi.status <> 'pending'\n  ) THEN\n    RAISE EXCEPTION 'Uno o mas items ya fueron realizados o cancelados previamente.'\n      USING ERRCODE = 'check_violation';\n  END IF;\n\n  -- 5. Actualizar el estado de los items a completed\n  UPDATE public.treatment_plan_items\n  SET\n    status = 'completed',\n    completed_at = pg_catalog.now(),\n    completed_by = v_caller_uid,\n    doctor_id = p_doctor_id,\n    doctor_name = pg_catalog.btrim(p_doctor_name),\n    updated_at = pg_catalog.now()\n  WHERE id = ANY(p_item_ids)\n    AND plan_id = p_plan_id\n    AND tenant_id = v_tenant_id;\n\n  -- 6. Recalcular totales y progreso financiero del plan\n  SELECT\n    COALESCE(SUM(final_price) FILTER (WHERE status = 'completed'), 0.00),\n    COUNT(*) FILTER (WHERE status <> 'cancelled'),\n    COUNT(*) FILTER (WHERE status = 'completed')\n  INTO\n    v_total_completed,\n    v_total_items,\n    v_completed_items\n  FROM public.treatment_plan_items\n  WHERE plan_id = p_plan_id\n    AND tenant_id = v_tenant_id;\n\n  IF v_total_items > 0 THEN\n    v_progress_percent := ROUND((v_completed_items::numeric / v_total_items::numeric) * 100);\n  ELSE\n    v_progress_percent := 0;\n  END IF;\n\n  IF v_completed_items = v_total_items AND v_total_items > 0 THEN\n    v_new_plan_status := 'completed';\n  ELSIF v_current_plan_status = 'draft' THEN\n    v_new_plan_status := 'in_progress';\n  ELSE\n    v_new_plan_status := v_current_plan_status;\n  END IF;\n\n  UPDATE public.treatment_plans\n  SET\n    total_completed = v_total_completed,\n    total_cost = total,\n    progress_percent = v_progress_percent,\n    status = v_new_plan_status,\n    updated_at = pg_catalog.now()\n  WHERE id = p_plan_id\n    AND tenant_id = v_tenant_id;\n\n  -- 7. Insertar registro de evolución clínica\n  INSERT INTO public.clinical_evolutions (\n    tenant_id,\n    plan_id,\n    patient_id,\n    item_ids,\n    date,\n    doctor_id,\n    doctor_name,\n    notes,\n    complications,\n    materials,\n    signature,\n    created_at,\n    updated_at\n  ) VALUES (\n    v_tenant_id,\n    p_plan_id,\n    v_patient_id,\n    pg_catalog.to_jsonb(p_item_ids),\n    COALESCE(p_date, CURRENT_DATE),\n    p_doctor_id,\n    pg_catalog.btrim(p_doctor_name),\n    pg_catalog.btrim(p_notes),\n    CASE WHEN p_complications IS NOT NULL THEN pg_catalog.btrim(p_complications) ELSE NULL END,\n    CASE WHEN p_materials IS NOT NULL THEN pg_catalog.btrim(p_materials) ELSE NULL END,\n    CASE WHEN p_signature IS NOT NULL THEN pg_catalog.btrim(p_signature) ELSE NULL END,\n    pg_catalog.now(),\n    pg_catalog.now()\n  )\n  RETURNING id INTO v_evolution_id;\n\n  -- 8. Respuesta estructurada\n  v_result := jsonb_build_object(\n    'success', true,\n    'evolution', jsonb_build_object(\n      'id', v_evolution_id,\n      'tenant_id', v_tenant_id,\n      'plan_id', p_plan_id,\n      'patient_id', v_patient_id,\n      'item_ids', pg_catalog.to_jsonb(p_item_ids),\n      'date', COALESCE(p_date, CURRENT_DATE),\n      'doctor_id', p_doctor_id,\n      'doctor_name', pg_catalog.btrim(p_doctor_name),\n      'notes', pg_catalog.btrim(p_notes),\n      'complications', pg_catalog.btrim(p_complications),\n      'materials', pg_catalog.btrim(p_materials),\n      'signature', pg_catalog.btrim(p_signature),\n      'created_at', pg_catalog.now()\n    ),\n    'updated_item_ids', pg_catalog.to_jsonb(p_item_ids),\n    'plan_financials', jsonb_build_object(\n      'total_completed', v_total_completed,\n      'progress_percent', v_progress_percent,\n      'status', v_new_plan_status\n    )\n  );\n\n  RETURN v_result;\nEND;\n$function$\n",
+      "function_name": "evolve_treatment_items_atomic",
+      "security_definer": false,
+      "source_signature": "p_plan_id uuid, p_item_ids uuid[], p_notes text, p_doctor_id uuid, p_doctor_name text, p_date date, p_complications text, p_materials text, p_signature text"
+    },
+    {
+      "schema": "public",
+      "language": "plpgsql",
+      "definition": "CREATE OR REPLACE FUNCTION public.update_storage_bytes()\n RETURNS trigger\n LANGUAGE plpgsql\n SET search_path TO ''\nAS $function$\nDECLARE\n  v_tenant_id uuid;\n  v_delta bigint;\nBEGIN\n  IF TG_OP = 'DELETE' THEN\n    v_tenant_id := OLD.tenant_id;\n    v_delta := -pg_column_size(OLD.*)::bigint;\n  ELSIF TG_OP = 'UPDATE' THEN\n    v_tenant_id := NEW.tenant_id;\n    v_delta :=\n      pg_column_size(NEW.*)::bigint - pg_column_size(OLD.*)::bigint;\n  ELSE\n    v_tenant_id := NEW.tenant_id;\n    v_delta := pg_column_size(NEW.*)::bigint;\n  END IF;\n\n  IF v_tenant_id IS NULL THEN\n    RETURN COALESCE(NEW, OLD);\n  END IF;\n\n  UPDATE public.tenants\n    SET storage_bytes = GREATEST(0, storage_bytes + v_delta)\n    WHERE id = v_tenant_id;\n\n  RETURN COALESCE(NEW, OLD);\nEND;\n$function$\n",
+      "function_name": "update_storage_bytes",
+      "security_definer": false,
+      "source_signature": ""
+    }
+  ],
+  "target_project_ref": "hevqfjyimtjnxpxrxquy"
+}

@@ -1,0 +1,15 @@
+{
+  "project": "hevqfjyimtjnxpxrxquy",
+  "candidate": "253f18c",
+  "script": "odd/reports/treatment-module-recreation/rehearsal.sql",
+  "transaction": "BEGIN ... ROLLBACK",
+  "result": {
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"error\":{\"name\":\"HttpException\",\"message\":\"Failed to run sql query: ERROR:  42P01: relation \\\"public.clinical_evolutions\\\" does not exist\\n\"}}"
+      }
+    ],
+    "isError": true
+  }
+}
